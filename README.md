@@ -69,7 +69,7 @@ See [docs/building.md](docs/building.md).
 
 ## Licence
 
-This project's own code is licensed under the GNU General Public License v2.0 or later (see [LICENSE](LICENSE)).
+This project's own code is licensed under the MIT License (see [LICENSE](LICENSE)).
 The ReXGlue SDK it builds on has its own licence (BSD 3-Clause). This project is provided as is, without any
 warranty, and is not for sale.
 

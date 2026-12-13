@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
-# Builds a portable Windows x64 package of the Backbreaker: Vengeance recomp (cross-compiled on Linux, see
-# tools/cmake/windows-clang-xwin.cmake). The game only, no launcher yet; no game files and no personal
-# settings or saves. Also meant for Android handhelds running Windows games through GameNative/Winlator.
+# Builds the Windows x64 release of the Backbreaker: Vengeance recomp (cross-compiled on Linux, see
+# tools/cmake/windows-clang-xwin.cmake and docs/building.md). No game files, no personal settings or
+# saves. Layout:
+#   BackbreakerLauncher.exe + SDL3.dll + VC++ runtime DLLs   the launcher (install, settings, play)
+#   bin\  backbreaker.exe, ReXGlue DLLs, rexglue.exe (package extractor), VC++ runtime DLLs
+#   tools\ make_prompts.py, pk_tool.py (optional button prompt sets; need Python with Pillow + numpy)
+# The game files are installed by the launcher into game\.
 #
-#   tools/package_windows.sh [out_dir]      (default: dist/)
+#   tools/package_windows.sh [--no-shader-seed] [out_dir]      (default: dist/)
 #
-# Produces <out_dir>/BackbreakerRecomp-windows-x64/ and <out_dir>/BackbreakerRecomp-windows-x64.zip
+# Produces <out_dir>/BackbreakerRecomp-windows-x64/, the .zip and its .sha256.
 set -euo pipefail
 # --no-shader-seed: leave out the shader cache seed (it is built from the game's own shader code; fine
 # for your own devices, leave it out of a package you share).
@@ -19,13 +23,29 @@ OUT="${1:-$ROOT/dist}"
 NAME=BackbreakerRecomp-windows-x64
 PKG="$OUT/$NAME"
 BUILD="$PROJ/out/build/win"
+LAUNCHER="$ROOT/launcher/out/build-win"
+SDK_BIN="$ROOT/rexglue-sdk/out/install/win-amd64/bin"
+LAUNCHER_SDL="$ROOT/toolchains/win-sdl3/install/bin/SDL3.dll"
+# Microsoft Visual C++ runtime (redistributable files, from Microsoft's VC143.CRT redist package; see
+# docs/building.md for how to download it).
+VCRT="$(ls -d "$ROOT"/toolchains/vcredist/Contents/VC/Redist/MSVC/*/x64/Microsoft.VC143.CRT 2>/dev/null | tail -1)"
 
-[ -f "$BUILD/backbreaker.exe" ] || { echo "missing: $BUILD/backbreaker.exe (build it first)"; exit 1; }
+for f in "$BUILD/backbreaker.exe" "$LAUNCHER/BackbreakerLauncher.exe" "$SDK_BIN/rexglue.exe" "$LAUNCHER_SDL"; do
+  [ -f "$f" ] || { echo "missing: $f (build it first, see docs/building.md)"; exit 1; }
+done
+[ -n "$VCRT" ] || { echo "missing: toolchains/vcredist (VC++ runtime DLLs, see docs/building.md)"; exit 1; }
 
 rm -rf "$PKG"
-mkdir -p "$PKG/bin" "$PKG/game"
+mkdir -p "$PKG/bin" "$PKG/tools"
+# Game and its libraries. Not needed at run time but harmless: the null GPU backend and the profiler stub.
 cp "$BUILD/backbreaker.exe" "$BUILD"/*.dll "$PKG/bin/"
-# Not needed at run time: the null GPU backend and the profiler stub stay (rexgpu loads backends by name).
+cp "$SDK_BIN/rexglue.exe" "$PKG/bin/"
+cp "$VCRT"/*.dll "$PKG/bin/"
+# Launcher with its own SDL3 (the game's SDL3 has the 2D renderer switched off).
+cp "$LAUNCHER/BackbreakerLauncher.exe" "$PKG/"
+cp "$LAUNCHER_SDL" "$PKG/SDL3.dll"
+cp "$VCRT"/*.dll "$PKG/"
+cp "$ROOT/tools/make_prompts.py" "$ROOT/tools/pk_tool.py" "$PKG/tools/"
 
 # First-start shader cache seed (copied into an empty cache by the game; "Preparing shaders" screen).
 CACHE="$PROJ/out/build/opt/user/cache/shaders/shareable"
@@ -34,45 +54,43 @@ if [ "$SEED" = 1 ] && ls "$CACHE"/58410B39.* >/dev/null 2>&1; then
   cp "$CACHE"/58410B39.* "$PKG/bin/shader_seed/"
 fi
 
-# Default settings for this package: Vulkan (GameNative/Winlator run it straight on the Turnip driver;
-# on a Windows PC change it to "d3d12" or "any"). Everything else is the game's own defaults (30 fps).
+# Default settings for this package: Vulkan (also what GameNative/Winlator on Android handhelds need;
+# the launcher's Graphics page can switch to Direct3D 12).
 cat > "$PKG/bin/backbreaker.toml" <<'EOF'
 [gpu]
 driver = "vulkan"
 EOF
 
-cat > "$PKG/game/PUT YOUR GAME FILES HERE.txt" <<'EOF'
-Copy the extracted Backbreaker: Vengeance game files into this folder, so that this folder contains
-default.xex, media\ and packedfilesx360\ (the Linux launcher's Install page produces exactly this folder).
-EOF
-
 cat > "$PKG/README.txt" <<'EOF'
-Backbreaker: Vengeance - Windows x64 build (ReXGlue SDK, cross-compiled)
-========================================================================
+Backbreaker: Vengeance Recompilation - Windows x64
+==================================================
 
-This package contains NO game files. Copy your own extracted game files into game\ (see the note in
-that folder), then start bin\backbreaker.exe. It finds ..\game by itself.
+This package contains NO game files. You need your own copy of Backbreaker: Vengeance
+(Xbox 360, Xbox Live Arcade, title 58410B39, default.xex version 0.0.0.2 without a title update).
 
-In game: F1 = options (frame rate, resolution, prompts, menu theme), F3 = debug overlay,
-F4 = all settings. Settings and saves are kept in bin\ (backbreaker.toml, user\).
+1. Extract this zip to a folder you can write to (not Program Files).
+2. Run BackbreakerLauncher.exe and choose "Install game files": pick your XBLA package (the file in
+   58410B39\000D0000\), a zip of it, or a folder of extracted files. The launcher checks the files
+   and copies them into game\.
+3. Press Play.
 
-Requirements
-- Microsoft Visual C++ Redistributable 2015-2022 (x64) (MSVCP140, VCRUNTIME140, MSVCP140_ATOMIC_WAIT).
-- A GPU with Vulkan 1.3 (default, set in bin\backbreaker.toml) or Direct3D 12 (set driver = "d3d12").
-- A CPU with AVX2, FMA and F16C (x86-64-v3: Intel Haswell 2013 / AMD Excavator 2015 or newer). On Android, a
-  Box64 version with AVX2 support (recent GameNative / Winlator builds).
+In game: F1 = options, F3 = debug overlay, F4 = all settings. Settings and saves are kept in bin\
+(backbreaker.toml, user\); logs in logs\. The first runs compile shaders, so expect short stutters.
 
-Android (GameNative / Winlator) on an ARM handheld
-- Copy the whole folder (with game\ filled in) to the device, add bin\backbreaker.exe as a game.
-- Use the Turnip (Adreno) Vulkan driver; keep driver = "vulkan" in bin\backbreaker.toml.
-- Install the Visual C++ 2015-2022 redistributable in the container if the game does not start.
-- 30 fps is the default and the recommended rate (the game animates players 30 times a second).
+Requirements: Windows 10 or 11 (64-bit), a GPU with Vulkan 1.3 or Direct3D 12, a CPU with AVX2
+(Intel Haswell 2013 / AMD Excavator 2015 or newer). The Visual C++ runtime is included.
 
-Not in this build yet: the launcher (Linux only for now), frame generation (Linux afmf only), and
-building the non-original button prompt sets (needs python3 with Pillow and numpy on PATH).
+Builds of this port are published only on the project's GitHub Releases page.
 EOF
+
+# Make sure no game files slipped in.
+if find "$PKG" \( -iname '*.xex' -o -iname '*.pkd' -o -iname '*.pkh' \) | grep -q . || \
+   { [ "$SEED" = 0 ] && [ -d "$PKG/bin/shader_seed" ]; }; then
+  echo "refusing: game files found in $PKG"; exit 1
+fi
 
 rm -f "$OUT/$NAME.zip"
 bsdtar -C "$OUT" --format zip -cf "$OUT/$NAME.zip" "$NAME"
+(cd "$OUT" && sha256sum "$NAME.zip" > "$NAME.zip.sha256")
 du -sh "$PKG" "$OUT/$NAME.zip"
 echo "package: $PKG"

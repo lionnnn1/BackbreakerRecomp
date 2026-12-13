@@ -1,9 +1,5 @@
 #include "prepare.h"
 
-#include <fcntl.h>
-#include <spawn.h>
-#include <sys/wait.h>
-#include <unistd.h>
 
 #include <chrono>
 #include <cstdlib>
@@ -12,27 +8,14 @@
 #include <fstream>
 #include <sstream>
 
+#include "child_process.h"
 #include "sha1.h"
 
-extern char** environ;
 
 namespace fs = std::filesystem;
 
 namespace {
 
-fs::path FindOnPath(const std::string& name) {
-  const char* path = std::getenv("PATH");
-  if (!path) return {};
-  std::stringstream ss(path);
-  std::string dir;
-  std::error_code ec;
-  while (std::getline(ss, dir, ':')) {
-    if (dir.empty()) continue;
-    const fs::path candidate = fs::path(dir) / name;
-    if (fs::exists(candidate, ec) && access(candidate.c_str(), X_OK) == 0) return candidate;
-  }
-  return {};
-}
 
 std::string Timestamp() {
   const std::time_t t = std::time(nullptr);
@@ -125,36 +108,16 @@ bool Preparer::RunBuildTool(const std::vector<std::string>& args, const std::str
     for (const std::string& a : args) log << " " << a;
     log << "\n";
   }
-  posix_spawn_file_actions_t actions;
-  posix_spawn_file_actions_init(&actions);
-  posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0);
-  posix_spawn_file_actions_addopen(&actions, 1, log_file_.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0644);
-  posix_spawn_file_actions_adddup2(&actions, 1, 2);
-  // The SDK's tools (rexglue) first on PATH, as the build expects.
-  std::vector<std::string> env_strings;
-  for (char** e = environ; *e; ++e) {
-    if (std::strncmp(*e, "PATH=", 5) != 0) env_strings.emplace_back(*e);
-  }
-  const char* path = std::getenv("PATH");
-  env_strings.push_back("PATH=" + (paths_.sdk_prefix / "bin").string() + (path ? std::string(":") + path : ""));
-  std::vector<char*> envp;
-  for (std::string& e : env_strings) envp.push_back(e.data());
-  envp.push_back(nullptr);
-  std::vector<std::string> copies = args;
-  std::vector<char*> argv;
-  for (std::string& a : copies) argv.push_back(a.data());
-  argv.push_back(nullptr);
-  pid_t pid = -1;
-  const int rc = posix_spawnp(&pid, argv[0], &actions, nullptr, argv.data(), envp.data());
-  posix_spawn_file_actions_destroy(&actions);
-  if (rc != 0) return Fail("Could not start " + args[0] + ": " + std::strerror(rc));
+  ChildProcess child;
+  std::string error;
+  if (!StartProcess(args, log_file_, (paths_.sdk_prefix / "bin").string(), child, error)) return Fail(error);
   std::error_code ec;
   std::streamoff read_from = static_cast<std::streamoff>(fs::file_size(log_file_, ec));
   double fraction = -1;
-  int status = 0;
+  int code = 0;
   for (;;) {
-    const pid_t r = waitpid(pid, &status, WNOHANG);
-    if (r == pid) break;
+    const int r = PollProcess(child, code);
+    if (r == 1) break;
     if (r < 0) return Fail("Lost track of " + args[0]);
     fraction = LastNinjaProgress(log_file_, read_from, fraction);
     if (fraction >= 0) {
@@ -163,7 +126,7 @@ bool Preparer::RunBuildTool(const std::vector<std::string>& args, const std::str
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(250));
   }
-  if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
+  if (code != 0)
     return Fail(what + " failed. The last lines of " + log_file_.string() + " say what went wrong.");
   return true;
 }

@@ -1,12 +1,10 @@
 #include "install.h"
 
 #include "prepare.h"  // SdkConfigureCommand
+#include "platform_internal.h"  // kRexglueExe
+#include "child_process.h"
 #include "sha1.h"
 
-#include <fcntl.h>
-#include <spawn.h>
-#include <sys/wait.h>
-#include <unistd.h>
 
 #include <chrono>
 #include <cstring>
@@ -14,7 +12,6 @@
 #include <fstream>
 #include <vector>
 
-extern char** environ;
 
 namespace fs = std::filesystem;
 
@@ -192,23 +189,13 @@ bool Installer::Fail(const std::string& message) {
 
 // Runs a tool with its output in the install log; while it runs, progress = bytes in watch_dir / expected.
 bool Installer::RunTool(const std::vector<std::string>& args, const fs::path& watch_dir, uint64_t expected_bytes) {
-  posix_spawn_file_actions_t actions;
-  posix_spawn_file_actions_init(&actions);
-  posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0);
-  posix_spawn_file_actions_addopen(&actions, 1, log_file_.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0644);
-  posix_spawn_file_actions_adddup2(&actions, 1, 2);
-  std::vector<std::string> copies = args;
-  std::vector<char*> argv;
-  for (std::string& a : copies) argv.push_back(a.data());
-  argv.push_back(nullptr);
-  pid_t pid = -1;
-  const int rc = posix_spawnp(&pid, argv[0], &actions, nullptr, argv.data(), environ);
-  posix_spawn_file_actions_destroy(&actions);
-  if (rc != 0) return Fail("Could not start " + args[0] + ": " + std::strerror(rc));
-  int status = 0;
+  ChildProcess child;
+  std::string error;
+  if (!StartProcess(args, log_file_, {}, child, error)) return Fail(error);
+  int code = 0;
   for (;;) {
-    const pid_t r = waitpid(pid, &status, WNOHANG);
-    if (r == pid) break;
+    const int r = PollProcess(child, code);
+    if (r == 1) break;
     if (r < 0) return Fail("Lost track of " + args[0]);
     if (expected_bytes > 0) {
       const double p = static_cast<double>(FolderBytes(watch_dir)) / static_cast<double>(expected_bytes);
@@ -217,8 +204,7 @@ bool Installer::RunTool(const std::vector<std::string>& args, const fs::path& wa
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
   }
-  if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
-    return Fail(fs::path(args[0]).filename().string() + " failed; see " + log_file_.string());
+  if (code != 0) return Fail(fs::path(args[0]).filename().string() + " failed; see " + log_file_.string());
   return true;
 }
 
@@ -247,7 +233,16 @@ bool Installer::Unpack(const fs::path& source, const fs::path& work, int depth, 
   switch (Classify(source)) {
     case Kind::kArchive:
       SetStep("Extracting archive " + source.filename().string(), 0);
+#ifdef _WIN32
+      // Windows 10+ ships libarchive's bsdtar as tar.exe (zip, 7z, tar).
+      if (FindOnPath("tar").empty())
+        return Fail("This system has no tar.exe to unpack archives (Windows 10 and 11 include it; Wine does "
+                    "not). Extract the archive yourself and choose the extracted folder, or choose the package "
+                    "file inside it (58410B39\\000D0000\\...).");
+      if (!RunTool({"tar", "-xf", source.string(), "-C", dest.string()}, dest, size)) return false;
+#else
       if (!RunTool({"bsdtar", "-xf", source.string(), "-C", dest.string()}, dest, size)) return false;
+#endif
       return Unpack(dest, work, depth + 1, out);
     case Kind::kStfs:
     case Kind::kDisc: {
@@ -257,7 +252,8 @@ bool Installer::Unpack(const fs::path& source, const fs::path& work, int depth, 
       const fs::path sdk_src = root_ / "rexglue-sdk";
       const fs::path sdk_prefix = sdk_src / "out/install/opt";
       fs::path tool;
-      for (const fs::path& candidate : {root_ / "bin/rexglue", sdk_prefix / "bin/rexglue", sdk_src / "out/linux-amd64/rexglue"}) {
+      for (const fs::path& candidate :
+           {root_ / "bin" / kRexglueExe, sdk_prefix / "bin" / kRexglueExe, sdk_src / "out/linux-amd64/rexglue"}) {
         if (tool.empty() && fs::exists(candidate, ec)) tool = candidate;
       }
       if (tool.empty()) {

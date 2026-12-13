@@ -1,14 +1,12 @@
 #include "achievements.h"
 
-#include <fcntl.h>
-#include <spawn.h>
-#include <sys/wait.h>
+#include "child_process.h"
+
 
 #include <ctime>
 
 #include <toml++/toml.hpp>
 
-extern char** environ;
 
 namespace fs = std::filesystem;
 
@@ -26,20 +24,10 @@ std::string FormatFiletime(int64_t filetime) {
 bool Extract(const fs::path& tool, const fs::path& xex, const fs::path& out_dir, std::string& error) {
   std::error_code ec;
   fs::create_directories(out_dir, ec);
-  posix_spawn_file_actions_t actions;
-  posix_spawn_file_actions_init(&actions);
-  posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0);
-  posix_spawn_file_actions_addopen(&actions, 1, "/dev/null", O_WRONLY, 0);
-  posix_spawn_file_actions_addopen(&actions, 2, "/dev/null", O_WRONLY, 0);
-  std::vector<std::string> args = {tool.string(), "init", "achievements", xex.string(), out_dir.string()};
-  std::vector<char*> argv;
-  for (std::string& a : args) argv.push_back(a.data());
-  argv.push_back(nullptr);
-  pid_t pid = -1;
-  const int rc = posix_spawn(&pid, argv[0], &actions, nullptr, argv.data(), environ);
-  posix_spawn_file_actions_destroy(&actions);
-  int status = 0;
-  if (rc != 0 || waitpid(pid, &status, 0) != pid || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+  ChildProcess child;
+  std::string start_error;
+  const std::vector<std::string> args = {tool.string(), "init", "achievements", xex.string(), out_dir.string()};
+  if (!StartProcess(args, {}, {}, child, start_error) || WaitProcess(child) != 0) {
     error = "Could not read the achievement list from the game files.";
     return false;
   }

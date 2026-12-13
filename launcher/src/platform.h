@@ -5,7 +5,6 @@
 #include <string>
 #include <vector>
 
-#include <sys/types.h>
 
 struct ProjectPaths {
   std::filesystem::path root;         // the repository root (holds run_backbreaker.sh)
@@ -34,11 +33,12 @@ ProjectPaths FindProjectPaths();
 // True if a process named exactly "backbreaker" (the game) is running, started by us or not.
 bool IsGameRunning();
 
-// Starts the game through run_backbreaker.sh (which writes logs/run_<time>.log). The game runs in its
-// own session and inherits no open files from the launcher. Returns the pid or -1.
-pid_t LaunchGame(const ProjectPaths& paths, const std::vector<std::string>& extra_args, std::string& error);
+// Starts the game: through run_backbreaker.sh on Linux (which writes logs/run_<time>.log), directly on
+// Windows. The game runs on its own and inherits no open files from the launcher. Returns the process
+// id or -1.
+long LaunchGame(const ProjectPaths& paths, const std::vector<std::string>& extra_args, std::string& error);
 
-// Asks every running "backbreaker" process to quit (SIGTERM), or kills it (SIGKILL) when force is set.
+// Asks every running game process to quit (SIGTERM / its window closed), or kills it when force is set.
 // Returns how many processes were signalled.
 int CloseGame(bool force);
 

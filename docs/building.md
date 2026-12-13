@@ -95,8 +95,24 @@ cmake -S backbreaker -B backbreaker/out/build/win -G Ninja \
 cmake --build backbreaker/out/build/win
 ```
 
-The code generator runs with the Linux `rexglue` (build the Linux SDK first). The game needs the Visual C++
-2015-2022 x64 redistributable. The launcher is Linux only for now.
+The code generator runs with the Linux `rexglue` (build the Linux SDK first).
+
+Launcher and release zip:
+
+```sh
+# SDL3 for the launcher (with its 2D renderer; the SDK's own SDL3 has it switched off)
+cmake -S rexglue-sdk/thirdparty/sdl3 -B toolchains/win-sdl3/build -G Ninja \
+      -DCMAKE_TOOLCHAIN_FILE=$PWD/tools/cmake/windows-clang-xwin.cmake -DCMAKE_BUILD_TYPE=Release \
+      -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF \
+      -DCMAKE_INSTALL_PREFIX=$PWD/toolchains/win-sdl3/install
+cmake --build toolchains/win-sdl3/build --target install
+cmake -S launcher -B launcher/out/build-win -G Ninja \
+      -DCMAKE_TOOLCHAIN_FILE=$PWD/tools/cmake/windows-clang-xwin.cmake -DCMAKE_BUILD_TYPE=Release \
+      -DSDL3_DIR=$PWD/toolchains/win-sdl3/install/cmake
+cmake --build launcher/out/build-win
+tools/get_vcredist.sh                         # Microsoft's VC++ runtime DLLs, bundled in the zip
+tools/package_windows.sh --no-shader-seed     # dist/BackbreakerRecomp-windows-x64.zip + .sha256
+```
 
 ## Linux ARM64 (Android handhelds through Termux, experimental)
 
@@ -106,8 +122,12 @@ with `-DREXGLUE_HOST_TOOL`). `tools/arm64/meson-aarch64.ini` cross-builds Mesa's
 `tools/arm64/tmp_redirect.c` is a small preload shim for running without proot. On current handhelds the game does
 not reach full speed yet.
 
-## Packages
+## Release packages
 
-`tools/package_linux.sh`, `tools/package_windows.sh` and `tools/package_linux_arm64.sh` put a build together with
-its libraries into `dist/`. A package contains the game recompiled from your copy: it is for your own machines.
-`--no-shader-seed` leaves out the shader cache seed (built from the game's shaders).
+- **Linux AppImage**: `tools/appimage/setup-container.sh` once (an Ubuntu 24.04 build image, so the result runs
+  on older systems too), then `tools/appimage/build-in-container.sh` and `tools/package_appimage.sh`.
+- **Windows zip**: see above.
+- `tools/package_linux.sh` (a plain folder + .tar.zst) and `tools/package_linux_arm64.sh` also exist.
+
+A package contains the game's program recompiled from your copy, but no game files. `--no-shader-seed` leaves
+out the shader cache seed (built from the game's shaders); always use it for packages you share.

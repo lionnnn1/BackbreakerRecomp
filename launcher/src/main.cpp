@@ -3,6 +3,9 @@
 // Settings are written to the game's own backbreaker.toml, the same file the in-game F1 menu saves.
 
 #include <SDL3/SDL.h>
+#ifdef _WIN32
+#include <SDL3/SDL_main.h>  // provides WinMain for the windowed program
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -604,7 +607,13 @@ class Launcher {
 
     DrawText(list, ImVec2(S(80.0f), S(90.0f)), fsize::kHuge, theme::kText, "Backbreaker: Vengeance");
     DrawText(list, ImVec2(S(84.0f), S(152.0f)), fsize::kBody, theme::kTextDim,
-             "Native Linux build  ·  ReXGlue static recompilation");
+             
+#ifdef _WIN32
+             "Native Windows build  ·  ReXGlue static recompilation"
+#else
+             "Native Linux build  ·  ReXGlue static recompilation"
+#endif
+             );
 
     std::string play_label = "Play";
     bool play_enabled = ready && !game_running_ && !launching_;
@@ -937,6 +946,7 @@ class Launcher {
                   "Keeps textures sharp at steep angles, such as the field towards the horizon. 16x costs "
                   "very little on a modern GPU.");
 
+#ifndef _WIN32  // afmf-linux is a Linux Vulkan layer
     {
       std::error_code ec;
       const char* home = std::getenv("HOME");
@@ -955,6 +965,7 @@ class Launcher {
         rows.Info("Frame generation (AFMF)", "afmf-linux not installed", nullptr);
       }
     }
+#endif
 
     SettingChoice(rows, "FPS counter", "backbreaker.perf_overlay",
                   {{"off", "Off"}, {"minimal", "Minimal (fps)"}, {"detailed", "Detailed (fps, frame time)"},

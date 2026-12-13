@@ -33,8 +33,10 @@ add_executable(backbreaker-launcher
   src/install.cpp
   src/sha1.cpp
   src/prepare.cpp
+  src/child_process.cpp
   src/achievements.cpp
   src/platform.cpp
+  $<IF:$<PLATFORM_ID:Windows>,src/platform_win.cpp,src/platform_posix.cpp>
   src/widgets.cpp)
 target_include_directories(backbreaker-launcher PRIVATE
   src
@@ -42,6 +44,12 @@ target_include_directories(backbreaker-launcher PRIVATE
   ${REX_SDK_SRC}/thirdparty/Vulkan-Headers/include)
 target_compile_definitions(backbreaker-launcher PRIVATE BB_DEFAULT_ROOT="${BB_ROOT}")
 target_link_libraries(backbreaker-launcher PRIVATE launcher_imgui SDL3::SDL3 ${CMAKE_DL_LIBS})
+if(WIN32)
+  # A windowed program (no console window), named for the package.
+  set_target_properties(backbreaker-launcher PROPERTIES WIN32_EXECUTABLE ON OUTPUT_NAME BackbreakerLauncher)
+  target_link_libraries(backbreaker-launcher PRIVATE shell32 user32)
+  target_compile_definitions(backbreaker-launcher PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+endif()
 
 # A portable package carries its own SDL3 in launcher/lib/ (tools/package_linux.sh). When that folder
 # does not exist (the development build), the system SDL3 is used.

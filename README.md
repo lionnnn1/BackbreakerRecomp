@@ -2,7 +2,7 @@
 
 An unofficial, fan-made native port of the Xbox 360 Arcade game *Backbreaker: Vengeance* (2010), made by static
 recompilation with the [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk). The game's PowerPC code is translated
-to C++ and built as a native program for Linux (and Windows, experimental), with a launcher, an in-game options menu
+to C++ and built as a native program for Linux and Windows, with a launcher, an in-game settings menu
 and modern-PC extras.
 
 > [!IMPORTANT]
@@ -41,9 +41,40 @@ and modern-PC extras.
 
   The launcher accepts the XBLA package (STFS), a zip of it, a disc image, or an already extracted folder, and checks
   the title ID, media ID, version and SHA-1 before installing. Other versions are not supported.
-- Linux x86-64 with a Vulkan 1.3 driver (Mesa RADV/ANV or NVIDIA) and a CPU with AVX2 (x86-64-v3).
+- **Linux:** x86-64 with a Vulkan 1.3 driver (Mesa RADV/ANV or NVIDIA) and glibc 2.38 or newer (Ubuntu 24.04,
+  Fedora 39, Arch and similar or newer).
+- **Windows:** Windows 10 or 11 (64-bit) with a Vulkan 1.3 or Direct3D 12 GPU. The Visual C++ runtime is included.
+- A CPU with AVX2 (x86-64-v3: Intel Haswell 2013 / AMD Excavator 2015 or newer).
 - To build: clang (C++23), CMake 3.25+, Ninja, and the ReXGlue SDK v0.14.0 with this project's SDK changes
   ([`sdk_changes/`](sdk_changes)).
+
+## Installation
+
+1. Download the package for your system from the [Releases](https://github.com/lionnnn1/BackbreakerRecomp/releases)
+   page (and, if you like, check it against its `.sha256` file):
+   - **Linux:** `BackbreakerRecomp-x86_64.AppImage`. Make it executable (`chmod +x BackbreakerRecomp-x86_64.AppImage`,
+     or Properties > Permissions in your file manager) and run it.
+   - **Windows:** `BackbreakerRecomp-windows-x64.zip`. Extract it to a folder you can write to (not Program Files)
+     and run `BackbreakerLauncher.exe`.
+2. In the launcher choose **Install game files** and pick your copy of the game: the XBLA package (the file in
+   `58410B39/000D0000/`), a zip of it, a disc image, or a folder of extracted files. You can also drag it onto the
+   window. The launcher checks it (see [Requirements](#requirements)) and copies the game files into its own folder;
+   your original is not changed.
+3. Press **Play**. The first start prepares the shaders, so the first menus and levels can stutter briefly.
+
+In game: **F1** opens the settings menu (the same pages as the launcher's Settings), F3 a debug overlay, F4 every
+runtime setting.
+
+Where things are kept:
+
+| | Linux (AppImage) | Windows |
+|---|---|---|
+| Game files | `~/.local/share/BackbreakerRecomp/game/` | `game\` next to the launcher |
+| Settings (`backbreaker.toml`) | `~/.local/share/BackbreakerRecomp/` | `bin\` |
+| Saves, achievements | `~/.local/share/BackbreakerRecomp/user/` | `bin\user\` |
+| Logs (attach these when reporting a problem) | `~/.local/share/BackbreakerRecomp/logs/` | `logs\` |
+
+To build it yourself instead, see [Building](#building).
 
 ## Features
 
@@ -67,8 +98,7 @@ The game never connects to Xbox Live or any other online service.
 
 - Players animate at a fixed 30 Hz (the game's own tick), so above 30 fps they appear to step; 30 fps (optionally
   with frame generation) is the default and recommended.
-- Windows and ARM64 (Android handhelds through Termux) builds work but are experimental; on ARM64 handhelds the game
-  does not yet reach full speed.
+- The ARM64 build (Android handhelds through Termux) is experimental and does not yet reach full speed.
 - No online play (the original used Xbox Live).
 
 ## Building

@@ -75,7 +75,7 @@ Notes:
   first-start shader progress, a `memfd_create` fallback for systems without `/dev/shm`, and two inert
   experiments switched on only by environment variables (`BB_GPUCONST`, `BB_CHARSMOOTH`).
 
-## Windows (cross-compiled from Linux, experimental)
+## Windows (cross-compiled from Linux)
 
 Needs the MSVC CRT and Windows SDK, downloaded with [xwin](https://github.com/Jake-Shadle/xwin) (you accept
 Microsoft's licence when you run it):

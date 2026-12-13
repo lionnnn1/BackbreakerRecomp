@@ -624,7 +624,7 @@ class Launcher {
     if (!have_files) items.push_back({"Install game files", true, kInstall});
     else if (!have_build) items.push_back({preparer_.Running() ? "Preparing the game..." : "Prepare game", true, kPrepare});
     items.push_back({play_label, play_enabled, kPlay});
-    items.push_back({ready ? "Settings" : "Settings (install the game first)", ready, kSettings});
+    items.push_back({ready ? "Settings" : have_files ? "Settings (prepare the game first)" : "Settings (install the game first)", ready, kSettings});
     if (have_files) items.push_back({"Install game files", true, kInstall});
     items.push_back({"Open game folder", true, kGameFolder});
     items.push_back({"Open logs folder", true, kLogsFolder});

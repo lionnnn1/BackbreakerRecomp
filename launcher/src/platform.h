@@ -8,7 +8,7 @@
 #include <sys/types.h>
 
 struct ProjectPaths {
-  std::filesystem::path root;         // /home/.../XboxRecomp
+  std::filesystem::path root;         // the repository root (holds run_backbreaker.sh)
   std::filesystem::path run_script;   // root/run_backbreaker.sh
   std::filesystem::path game_dir;     // root/game (extracted game files)
   std::filesystem::path game_binary;  // root/backbreaker_opt/out/build/opt/backbreaker

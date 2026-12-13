@@ -9,17 +9,23 @@
     "sha1": "b873fd29646c0edee03b9ccad8c43ea0281700e2"
   },
   "project": "Backbreaker: Vengeance Recompilation",
-  "status": "in-progress",
+  "status": "released",
   "targets": [
     "Linux",
     "Windows"
   ],
   "toolchain": "ReXGlue",
-  "approach": "Static recompilation of default.xex with the ReXGlue SDK; the code is generated on the user's machine from their own copy.",
+  "approach": "Static recompilation of the XBLA default.xex with the ReXGlue SDK; prebuilt Linux/Windows builds plus a launcher that installs the player's own game files.",
   "maintainers": [
     {
       "name": "lionnnn1",
       "link": "https://github.com/lionnnn1"
+    }
+  ],
+  "links": [
+    {
+      "label": "Releases",
+      "url": "https://github.com/lionnnn1/BackbreakerRecomp/releases"
     }
   ]
 }

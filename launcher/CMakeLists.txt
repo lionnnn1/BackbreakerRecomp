@@ -1,0 +1,48 @@
+# Backbreaker launcher: a small standalone program (SDL3 + Dear ImGui) that installs the game files,
+# edits the game's settings file (backbreaker.toml) and starts the game. It does not link the ReXGlue
+# runtime; it borrows the ImGui / toml++ / Vulkan header sources from the SDK tree and uses the
+# system SDL3 (the SDK's own SDL3 build has the 2D renderer switched off).
+cmake_minimum_required(VERSION 3.25)
+project(backbreaker_launcher CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+
+get_filename_component(BB_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
+set(REX_SDK_SRC "${BB_ROOT}/rexglue-sdk" CACHE PATH "ReXGlue SDK source tree")
+set(IMGUI_DIR "${REX_SDK_SRC}/thirdparty/imgui")
+
+find_package(SDL3 REQUIRED CONFIG)
+
+add_library(launcher_imgui STATIC
+  ${IMGUI_DIR}/imgui.cpp
+  ${IMGUI_DIR}/imgui_draw.cpp
+  ${IMGUI_DIR}/imgui_tables.cpp
+  ${IMGUI_DIR}/imgui_widgets.cpp
+  ${IMGUI_DIR}/backends/imgui_impl_sdl3.cpp
+  ${IMGUI_DIR}/backends/imgui_impl_sdlrenderer3.cpp)
+target_include_directories(launcher_imgui PUBLIC ${IMGUI_DIR} ${IMGUI_DIR}/backends)
+target_link_libraries(launcher_imgui PUBLIC SDL3::SDL3)
+
+add_executable(backbreaker-launcher
+  src/main.cpp
+  src/game_config.cpp
+  src/install.cpp
+  src/sha1.cpp
+  src/prepare.cpp
+  src/achievements.cpp
+  src/platform.cpp
+  src/widgets.cpp)
+target_include_directories(backbreaker-launcher PRIVATE
+  src
+  ${REX_SDK_SRC}/thirdparty/tomlplusplus/include
+  ${REX_SDK_SRC}/thirdparty/Vulkan-Headers/include)
+target_compile_definitions(backbreaker-launcher PRIVATE BB_DEFAULT_ROOT="${BB_ROOT}")
+target_link_libraries(backbreaker-launcher PRIVATE launcher_imgui SDL3::SDL3 ${CMAKE_DL_LIBS})
+
+# A portable package carries its own SDL3 in launcher/lib/ (tools/package_linux.sh). When that folder
+# does not exist (the development build), the system SDL3 is used.
+set_target_properties(backbreaker-launcher PROPERTIES BUILD_RPATH "$ORIGIN/lib" INSTALL_RPATH "$ORIGIN/lib")

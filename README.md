@@ -1,0 +1,87 @@
+# Backbreaker: Vengeance Recompilation
+
+An unofficial, fan-made native port of the Xbox 360 Arcade game *Backbreaker: Vengeance* (2010), made by static
+recompilation with the [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk). The game's PowerPC code is translated
+to C++ and built as a native program for Linux (and Windows, experimental), with a launcher, an in-game options menu
+and modern-PC extras.
+
+> [!IMPORTANT]
+> **This is an unofficial fan project.** It is not affiliated with, endorsed by, or connected to NaturalMotion,
+> NaturalMotion Games, Zynga, Microsoft, or anyone else involved with the original game.
+>
+> **This repository contains no game files, no game code and no game assets.** You need your own, legally obtained
+> copy of the game (see [Requirements](#requirements)). The recompiled code is generated on your own machine, from
+> your own copy of the game, when you build the project. The launcher only installs files you provide.
+
+> [!WARNING]
+> Do not ask for game files, and do not share them in issues or discussions: such posts are closed. Builds of this
+> project are published only on this repository's Releases page; anything from elsewhere may not be what it claims.
+
+## Requirements
+
+- **Your own copy of *Backbreaker: Vengeance* for Xbox 360 (Xbox Live Arcade), the version this port is built for:**
+
+  | | |
+  |---|---|
+  | Title ID | `58410B39` |
+  | Media ID | `47A2F1BB` |
+  | `default.xex` version | `0.0.0.2` (no title update) |
+  | ArcadeInfo project version | `1.0.813.0` |
+  | `default.xex` SHA-1 | `b873fd29646c0edee03b9ccad8c43ea0281700e2` |
+
+  The launcher accepts the XBLA package (STFS), a zip of it, a disc image, or an already extracted folder, and checks
+  the title ID, media ID, version and SHA-1 before installing. Other versions are not supported.
+- Linux x86-64 with a Vulkan 1.3 driver (Mesa RADV/ANV or NVIDIA) and a CPU with AVX2 (x86-64-v3).
+- To build: clang (C++23), CMake 3.25+, Ninja, and the ReXGlue SDK v0.14.0 with this project's SDK changes
+  ([`sdk_changes/`](sdk_changes)).
+
+## Features
+
+- **Launcher**: installs the game from your package/folder, Settings pages (graphics, audio, gameplay, controls,
+  keyboard, gamepad, split-screen, profiles, achievements, advanced), Play, close a stuck game.
+- **In-game options menu (F1)**: frame rate, render resolution (1x-3x), anisotropic filtering, FXAA, aspect ratio,
+  field of view, button prompts, performance overlay, menu theme, volume.
+- **Native look by default**: 720p, 30 fps, no forced filtering, as on the console. Everything else is optional.
+- **Ultrawide** (21:9, 32:9) with the 2D layer kept centred, and a field-of-view setting.
+- **Button prompts**: original, modern Xbox, PlayStation, Switch, or your own keyboard keys, drawn from the game's
+  own images when the game starts.
+- **Keyboard and mouse** with a layout made for the game, rebinding, and local **split-screen** for two players with
+  a free choice of who uses which controller or the keyboard.
+- **Achievements** (stored locally) and a profile name.
+- **Frame generation** (optional, Linux, with the separately installed afmf-linux layer) for a smooth 60 from 30 fps.
+- **First-start shader preparation** with a progress screen.
+
+The game never connects to Xbox Live or any other online service.
+
+## Known limitations
+
+- Players animate at a fixed 30 Hz (the game's own tick), so above 30 fps they appear to step; 30 fps (optionally
+  with frame generation) is the default and recommended.
+- Windows and ARM64 (Android handhelds through Termux) builds work but are experimental; on ARM64 handhelds the game
+  does not yet reach full speed.
+- No online play (the original used Xbox Live).
+
+## Building
+
+See [docs/building.md](docs/building.md).
+
+## Licence
+
+This project's own code is licensed under the GNU General Public License v2.0 or later (see [LICENSE](LICENSE)).
+The ReXGlue SDK it builds on has its own licence (BSD 3-Clause). This project is provided as is, without any
+warranty, and is not for sale.
+
+*Backbreaker* is a trademark of NaturalMotion. Xbox, Xbox 360 and Xbox Live are trademarks of Microsoft. They are
+used only to identify the game this port is for. All game content belongs to its respective owners.
+
+## Credits
+
+- [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk): the static recompiler and runtime this port is built on.
+- [Xenia](https://github.com/xenia-project/xenia): the Xbox 360 research project much of the SDK's runtime comes from.
+- [Dear ImGui](https://github.com/ocornut/imgui) by Omar Cornut: the launcher and in-game menus.
+- **F1 menu "Dark" theme**: "DarkStyle", shared in Dear ImGui's style thread:
+  https://github.com/ocornut/imgui/issues/707#issuecomment-4107169777
+- [SDL](https://www.libsdl.org/) (windowing, input, audio), [toml++](https://github.com/marzer/tomlplusplus)
+  (settings files), and the other libraries bundled with the SDK.
+- [Mesa](https://mesa3d.org/) Turnip (Vulkan driver used by the ARM64 handheld package).
+- NaturalMotion, for the original game.

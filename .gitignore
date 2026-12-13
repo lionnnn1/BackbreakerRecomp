@@ -1,0 +1,24 @@
+# Your own game files, and everything made from them: never committed.
+game/
+game.old-*/
+.install_work/
+backbreaker/assets/*
+!backbreaker/assets/README.md
+backbreaker/generated/
+*.xex
+*.pkd
+*.pkh
+# Build output, downloads, logs
+out/
+dist/
+toolchains/
+rexglue-sdk/
+launcher/cache/
+launcher/launcher.toml
+logs/
+__pycache__/
+# Settings, saves, shader caches and prompt packs written next to the game
+backbreaker.toml
+user/
+shader_seed/
+prompts/

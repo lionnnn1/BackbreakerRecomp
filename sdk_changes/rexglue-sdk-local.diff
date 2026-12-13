@@ -1,0 +1,655 @@
+diff --git a/include/rex/hid/input_system.h b/include/rex/hid/input_system.h
+index 17440250..c2ebbd81 100644
+--- a/include/rex/hid/input_system.h
++++ b/include/rex/hid/input_system.h
+@@ -45,6 +45,12 @@ class REX_HID_API InputSettings final : public SettingOwner {
+   REX_SETTING(bool, mnk_mouse, false, "The mouse moves the right stick");
+   REX_SETTING(f64, mnk_sensitivity, 1.0, "Mouse to stick sensitivity", Range{0.01, 100.0});
+   REX_SETTING(bool, mnk_passthrough, false, "Keys reach the title as keystrokes");
++  REX_SETTING(std::string, player_order, "",
++              "Pads in player order, comma separated vvvv:pppp[:serial] (USB vendor:product in hex). "
++              "Listed pads take those players; others fill the free players in connection order",
++              kInitOnly);
++  REX_SETTING(u32, mnk_player, 1, "Player (1-4) the keyboard and mouse pad plays as", Range{1, 4},
++              kInitOnly);
+ };
+ 
+ /**
+diff --git a/include/rex/kernel/kernel_settings.h b/include/rex/kernel/kernel_settings.h
+index 3b197e25..19c81605 100644
+--- a/include/rex/kernel/kernel_settings.h
++++ b/include/rex/kernel/kernel_settings.h
+@@ -25,6 +25,8 @@ class REX_KERNEL_API KernelSettings final : public SettingOwner {
+               kLockedInGame);
+   REX_SETTING(u32, user_country, 103, "Console country code", kLockedInGame);
+   REX_SETTING(u32, license_mask, 0, "Content license mask", kLockedInGame);
++  REX_SETTING(std::string, user_name, "User",
++              "Name (gamertag) of the signed-in profile, up to 15 characters", kLockedInGame);
+   REX_SETTING(std::string, command_line, "", "Arguments the title sees after default.xex",
+               kLockedInGame);
+   REX_SETTING(std::string, debug_text_encoding, "utf8",
+diff --git a/include/rex/shader_warmup.h b/include/rex/shader_warmup.h
+new file mode 100644
+index 00000000..e4918d7a
+--- /dev/null
++++ b/include/rex/shader_warmup.h
+@@ -0,0 +1,24 @@
++/**
++ * Local patch: progress of the start-up shader/pipeline warm-up (pipelines built from the shader
++ * cache before the title runs), so an app can show a "preparing shaders" screen.
++ */
++#pragma once
++
++#include <atomic>
++#include <cstdint>
++
++#include <rex/platform.h>
++
++namespace rex {
++
++struct ShaderWarmup {
++  std::atomic<bool> active{false};    // the warm-up is running
++  std::atomic<uint32_t> total{0};     // pipelines to build
++  std::atomic<uint32_t> done{0};      // pipelines built so far
++  std::atomic<bool> finished{false};  // the warm-up ran (or there was nothing to build)
++};
++
++/** The process-wide warm-up progress. Any thread. */
++REX_API ShaderWarmup& GetShaderWarmup();
++
++}  // namespace rex
+diff --git a/src/base/CMakeLists.txt b/src/base/CMakeLists.txt
+index 91d0546c..a43af393 100644
+--- a/src/base/CMakeLists.txt
++++ b/src/base/CMakeLists.txt
+@@ -11,6 +11,7 @@ target_sources(
+           byte_swap.cpp
+           cli_arg_list.cpp
+           clock.cpp
++          shader_warmup.cpp
+           crash.cpp
+           exception_handler.cpp
+           hash.cpp
+diff --git a/src/base/memory_posix.cpp b/src/base/memory_posix.cpp
+index ab06f5ee..910f424e 100644
+--- a/src/base/memory_posix.cpp
++++ b/src/base/memory_posix.cpp
+@@ -373,6 +373,13 @@ FileMappingHandle CreateFileMappingHandle(const std::filesystem::path& path, siz
+   oflag |= O_CREAT | O_EXCL;
+   auto full_path = BuildSHMName(path);
+   int ret = shm_open(full_path.c_str(), oflag, 0777);
++#if REX_PLATFORM_LINUX
++  // Local patch: no /dev/shm (glibc programs started directly on Android, e.g. from Termux without
++  // proot): an anonymous memory file works the same for mapping views.
++  if (ret < 0) {
++    ret = memfd_create(full_path.c_str() + (full_path.starts_with("/") ? 1 : 0), MFD_CLOEXEC);
++  }
++#endif
+   if (ret < 0) {
+     return kFileMappingHandleInvalid;
+   }
+diff --git a/src/base/shader_warmup.cpp b/src/base/shader_warmup.cpp
+new file mode 100644
+index 00000000..7bf160f4
+--- /dev/null
++++ b/src/base/shader_warmup.cpp
+@@ -0,0 +1,10 @@
++#include <rex/shader_warmup.h>
++
++namespace rex {
++
++ShaderWarmup& GetShaderWarmup() {
++  static ShaderWarmup state;
++  return state;
++}
++
++}  // namespace rex
+diff --git a/src/gpu/xenos/command_processor.cpp b/src/gpu/xenos/command_processor.cpp
+index d6199811..30c6321d 100644
+--- a/src/gpu/xenos/command_processor.cpp
++++ b/src/gpu/xenos/command_processor.cpp
+@@ -13,6 +13,7 @@
+ #include <bitset>
+ #include <algorithm>
+ #include <chrono>
++#include <unordered_map>
+ #include <cinttypes>
+ #include <cmath>
+ #include <cstring>
+@@ -492,7 +493,151 @@ void CommandProcessor::WriteRegister(u32 index, u32 value) {
+   }
+ }
+ 
++// Local patch: character smoothing (BB_CHARSMOOTH=1). A title that animates at a fixed tick (30 Hz)
++// re-sends the same vertex constants (skinning palettes, object world matrices) every frame until
++// the next tick. Each vertex constant write is matched to the recent writes of the same register
++// range: a repeat of data that changed one tick ago (20-50 ms, from a nearby value) is replaced by
++// the blend of the two, so it moves every frame (one tick behind, like the camera smoothing).
++// Data that changes every frame, or rarely, passes through.
++namespace {
++struct SmoothEntry {
++  std::vector<u32> raw;
++  std::vector<float> cur, prev;  // prev empty: no blend
++  u64 hash = 0;
++  double first = 0, tick = 0, last_seen = 0;
++};
++struct SmoothState {
++  bool enabled = std::getenv("BB_CHARSMOOTH") != nullptr;
++  std::unordered_map<u32, std::vector<SmoothEntry>> entries;  // key: start register << 12 | count
++  std::vector<u32> scratch;
++  u64 blended = 0, writes = 0, frames = 0;
++  double last_log = 0, last_gc = 0;
++};
++SmoothState& Smooth() {
++  static SmoothState state;
++  return state;
++}
++double SmoothNow() {
++  return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
++}
++float BeFloat(u32 v) {
++  v = __builtin_bswap32(v);
++  float f;
++  std::memcpy(&f, &v, 4);
++  return f;
++}
++u32 FloatBe(float f) {
++  u32 v;
++  std::memcpy(&v, &f, 4);
++  return __builtin_bswap32(v);
++}
++}  // namespace
++
++const u32* SmoothPalette(u32 start_index, const u32* base, u32 n) {
++  SmoothState& s = Smooth();
++  if (!s.enabled || start_index < 0x4000 || start_index >= 0x4400 || n < 16 || n > 1024 || n % 4) return base;
++  ++s.writes;
++  u64 hash = 1469598103934665603ull;
++  for (u32 i = 0; i < n; ++i) hash = (hash ^ base[i]) * 1099511628211ull;
++  const double now = SmoothNow();
++  auto& list = s.entries[(start_index << 12) | n];
++  for (SmoothEntry& e : list) {
++    if (e.hash != hash || std::memcmp(e.raw.data(), base, n * 4) != 0) continue;
++    e.last_seen = now;
++    if (e.prev.empty()) return base;
++    const float a = static_cast<float>(std::clamp((now - e.first) / e.tick, 0.0, 1.0));
++    if (a >= 1.0f) return base;
++    s.scratch.resize(n);
++    for (u32 i = 0; i < n; ++i) s.scratch[i] = FloatBe(e.prev[i] + (e.cur[i] - e.prev[i]) * a);
++    ++s.blended;
++    return s.scratch.data();
++  }
++  SmoothEntry e;
++  e.raw.assign(base, base + n);
++  e.hash = hash;
++  e.first = e.last_seen = now;
++  e.cur.resize(n);
++  for (u32 i = 0; i < n; ++i) e.cur[i] = BeFloat(base[i]);
++  // The nearest recent entry: every value within 1.0, smallest total difference.
++  const SmoothEntry* best = nullptr;
++  float best_sum = 0;
++  for (const SmoothEntry& o : list) {
++    if (now - o.last_seen > 0.1) continue;
++    float sum = 0;
++    bool ok = true;
++    for (u32 i = 0; i < n && ok; ++i) {
++      const float d = std::fabs(o.cur[i] - e.cur[i]);
++      ok = d <= 1.0f;  // also false for NaN
++      sum += d;
++    }
++    if (ok && (!best || sum < best_sum)) {
++      best = &o;
++      best_sum = sum;
++    }
++  }
++  const u32* out = base;
++  if (best) {
++    const double tick = now - best->first;
++    if (tick >= 0.02 && tick <= 0.05) {
++      e.prev = best->cur;
++      e.tick = tick;
++      s.scratch.resize(n);
++      for (u32 i = 0; i < n; ++i) s.scratch[i] = FloatBe(e.prev[i]);
++      out = s.scratch.data();
++      ++s.blended;
++    }
++  }
++  list.push_back(std::move(e));
++  return out;
++}
++
++void SmoothPaletteFrameEnd() {
++  SmoothState& s = Smooth();
++  if (!s.enabled) return;
++  ++s.frames;
++  const double now = SmoothNow();
++  if (now - s.last_gc > 0.05) {  // forget data not sent for 0.2 s
++    s.last_gc = now;
++    size_t kept = 0;
++    for (auto& [key, list] : s.entries) {
++      std::erase_if(list, [&](const SmoothEntry& e) { return now - e.last_seen > 0.2; });
++      kept += list.size();
++    }
++    if (now - s.last_log > 2.0) {
++      REXGPU_INFO("character smoothing: {} of {} vertex constant writes blended over {} frames, {} tracked",
++                  s.blended, s.writes, s.frames, kept);
++      s.blended = s.writes = s.frames = 0;
++      s.last_log = now;
++    }
++  }
++}
++
++// Diagnostic (local patch): BB_GPUCONST=path records shader ALU constant writes of 12+ dwords for
++// 0.25 s every 5 s: [u64 ns][u32 first register][u32 dwords][u64 host address of the source][data,
++// big-endian as in guest memory]. Used to find where skinning palettes come from.
++void RecordConstants(u32 start_index, const u32* base, u32 num_registers) {
++  static FILE* out = [] {
++    const char* path = std::getenv("BB_GPUCONST");
++    return path ? std::fopen(path, "wb") : nullptr;
++  }();
++  if (!out || start_index < 0x4000 || start_index >= 0x4800 || num_registers < 12) return;
++  static size_t written = 0;
++  if (written > (600u << 20)) return;
++  const auto now = std::chrono::steady_clock::now().time_since_epoch();
++  const u64 ns = static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(now).count());
++  if ((ns / 1000000ull) % 5000 >= 250) return;
++  const u64 host = reinterpret_cast<u64>(base);
++  std::fwrite(&ns, 8, 1, out);
++  std::fwrite(&start_index, 4, 1, out);
++  std::fwrite(&num_registers, 4, 1, out);
++  std::fwrite(&host, 8, 1, out);
++  std::fwrite(base, 4, num_registers, out);
++  std::fflush(out);
++  written += 24 + num_registers * 4;
++}
++
+ void CommandProcessor::WriteRegistersFromMem(u32 start_index, u32* base, u32 num_registers) {
++  RecordConstants(start_index, base, num_registers);
+   for (u32 i = 0; i < num_registers; ++i) {
+     u32 data = memory::load<be_u32>(base + i);
+     WriteRegister(start_index + i, data);
+diff --git a/src/gpu/xenos/command_processor.h b/src/gpu/xenos/command_processor.h
+index 1e9cb03c..95cb9ab6 100644
+--- a/src/gpu/xenos/command_processor.h
++++ b/src/gpu/xenos/command_processor.h
+@@ -42,6 +42,13 @@
+ 
+ namespace rex::gpu {
+ 
++/** Diagnostic (local patch): records shader constant writes when BB_GPUCONST is set. */
++void RecordConstants(u32 start_index, const u32* base, u32 num_registers);
++/** Local patch: character smoothing (BB_CHARSMOOTH). Returns the data to use for a constant write. */
++const u32* SmoothPalette(u32 start_index, const u32* base, u32 num_registers);
++/** Local patch: character smoothing, called once per swap. */
++void SmoothPaletteFrameEnd();
++
+ class XenosGraphicsDriverBase;
+ class XenosSettings;
+ class Shader;
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index b71d83fb..e3223f28 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -2025,6 +2025,8 @@ void VulkanCommandProcessor::WriteRegistersFromMem(u32 start_index, u32* base, u
+   if (!num_registers) {
+     return;
+   }
++  RecordConstants(start_index, base, num_registers);
++  base = const_cast<u32*>(SmoothPalette(start_index, base, num_registers));
+   u32 end_index = start_index + num_registers - 1;
+ 
+   auto range_has_any_constant_usage = [](const u64* usage_map, u32 first_constant,
+@@ -2134,6 +2136,7 @@ void VulkanCommandProcessor::OnGammaRampPWLValueWritten() {
+ 
+ void VulkanCommandProcessor::IssueSwap([[maybe_unused]] u32 frontbuffer_ptr, u32 frontbuffer_width,
+                                        u32 frontbuffer_height) {
++  SmoothPaletteFrameEnd();
+   REX_PROFILE_SCOPE("gpu");
+   vertex_buffers_in_sync_[0] = 0;
+   vertex_buffers_in_sync_[1] = 0;
+diff --git a/src/gpu/xenos/vulkan/pipeline_cache.cpp b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+index 2baf0ea9..c43bbb64 100644
+--- a/src/gpu/xenos/vulkan/pipeline_cache.cpp
++++ b/src/gpu/xenos/vulkan/pipeline_cache.cpp
+@@ -29,6 +29,7 @@
+ 
+ #include <format>
+ 
++#include <rex/shader_warmup.h>
+ #include <rex/assert.h>
+ #include <rex/platform/perf.h>
+ #include <rex/logging/log_category.h>
+@@ -446,8 +447,12 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+ 
+     std::atomic<size_t> next_creation_index(0);
+     std::atomic<size_t> created_pipeline_count(0);
++    rex::ShaderWarmup& warmup = rex::GetShaderWarmup();  // local patch: progress for the app
++    warmup.total = static_cast<uint32_t>(pipeline_creations.size());
++    warmup.done = 0;
++    warmup.active = true;
+     auto creation_worker = [this, &pipeline_creations, &next_creation_index,
+-                            &created_pipeline_count]() {
++                            &created_pipeline_count, &warmup]() {
+       while (true) {
+         size_t creation_index = next_creation_index.fetch_add(1);
+         if (creation_index >= pipeline_creations.size()) {
+@@ -456,6 +461,7 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+         if (CreatePipeline(pipeline_creations[creation_index])) {
+           created_pipeline_count.fetch_add(1);
+         }
++        warmup.done.fetch_add(1);
+       }
+     };
+ 
+@@ -478,6 +484,7 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
+ 
+     REXGPU_INFO("Created {} graphics pipelines from Vulkan storage ({} requested)",
+                 created_pipeline_count.load(), pipeline_creations.size());
++    warmup.active = false;
+     {
+       std::lock_guard<std::mutex> lock(creation_request_lock_);
+       startup_loading_ = false;
+diff --git a/src/hid/assignment.cpp b/src/hid/assignment.cpp
+index 9ed5168c..483a30e1 100644
+--- a/src/hid/assignment.cpp
++++ b/src/hid/assignment.cpp
+@@ -9,6 +9,8 @@
+  */
+ 
+ #include <algorithm>
++#include <cstdio>
++#include <string>
+ 
+ #include "hid/input_internal.h"
+ 
+@@ -79,4 +81,81 @@ std::array<std::vector<DeviceKey>, kMaxUsers> AssignUsers(const std::vector<Devi
+   return users;
+ }
+ 
++std::string PadOrderId(const rex::hid::PadIdentity& identity) {
++  char text[16];
++  std::snprintf(text, sizeof(text), "%04x:%04x", identity.vendor, identity.product);
++  std::string id = text;
++  if (!identity.serial.empty()) {
++    id += ":" + identity.serial;
++  }
++  return id;
++}
++
++std::array<std::vector<DeviceKey>, kMaxUsers> AssignUsers(const std::vector<Device>& devices,
++                                                          bool shared,
++                                                          const std::vector<std::string>& order,
++                                                          u32 mnk_user) {
++  if (shared) {
++    return AssignUsers(devices, true);
++  }
++  std::array<std::vector<DeviceKey>, kMaxUsers> users;
++  std::array<bool, kMaxUsers> taken{};
++  std::vector<bool> placed(devices.size(), false);
++  if (mnk_user >= kMaxUsers) {
++    mnk_user = 0;
++  }
++  // Keyboard and mouse to its player; the idle pad stays on user 0.
++  for (size_t i = 0; i < devices.size(); ++i) {
++    if (!devices[i].synthetic) {
++      continue;
++    }
++    const u32 user = devices[i].keyboard_mouse ? mnk_user : 0;
++    users[user].push_back(devices[i].key);
++    placed[i] = true;
++    // The keyboard shares its player with that player's pad (if any), as it always did on player 1.
++  }
++  // Listed pads take their players: an exact id (with serial) first, then the model alone.
++  for (u32 player = 0; player < order.size() && player < kMaxUsers; ++player) {
++    const std::string& want = order[player];
++    if (want.empty() || taken[player]) {
++      continue;
++    }
++    size_t found = devices.size();
++    for (int pass = 0; pass < 2 && found == devices.size(); ++pass) {
++      for (size_t i = 0; i < devices.size(); ++i) {
++        if (placed[i]) {
++          continue;
++        }
++        const std::string id = PadOrderId(devices[i].pad.identity);
++        const bool match = pass == 0 ? id == want : id.compare(0, 9, want, 0, 9) == 0;
++        if (match) {
++          found = i;
++          break;
++        }
++      }
++    }
++    if (found < devices.size()) {
++      users[player].push_back(devices[found].key);
++      placed[found] = true;
++      taken[player] = true;
++    }
++  }
++  // The rest fill the free players in connection order.
++  for (size_t i = 0; i < devices.size(); ++i) {
++    if (placed[i]) {
++      continue;
++    }
++    u32 player = 0;
++    while (player < kMaxUsers && taken[player]) {
++      ++player;
++    }
++    if (player >= kMaxUsers) {
++      break;
++    }
++    users[player].push_back(devices[i].key);
++    taken[player] = true;
++  }
++  return users;
++}
++
+ }  // namespace rex::hid::detail
+diff --git a/src/hid/input_internal.h b/src/hid/input_internal.h
+index 127d06af..63bf4d6c 100644
+--- a/src/hid/input_internal.h
++++ b/src/hid/input_internal.h
+@@ -59,6 +59,7 @@ struct Device {
+   DeviceKey key;
+   rex::hid::PadDevice pad;
+   bool synthetic = false; /**< Keyboard and mouse and the idle pad take no ordinal. */
++  bool keyboard_mouse = false; /**< The keyboard and mouse pad. */
+   bool counts = true;     /**< Counts as a connected pad of its user. */
+   u16 seen_buttons = 0;   /**< The buttons down at the last read. */
+   u32 ordinal = 0;
+@@ -123,6 +124,21 @@ void AssignOrdinals(const std::vector<Device>& previous, std::vector<Device>& se
+ std::array<std::vector<DeviceKey>, kMaxUsers> AssignUsers(const std::vector<Device>& devices,
+                                                           bool shared);
+ 
++/**
++ * Assigns devices to users with a preferred order.
++ *
++ * @param order Pad ids "vvvv:pppp[:serial]" (hex vendor:product), player 1 first. A listed pad takes
++ *        that player; an id without serial matches the next unclaimed pad of that model.
++ * @param mnk_user The user (0-3) the keyboard and mouse pad feeds.
++ */
++std::array<std::vector<DeviceKey>, kMaxUsers> AssignUsers(const std::vector<Device>& devices,
++                                                          bool shared,
++                                                          const std::vector<std::string>& order,
++                                                          u32 mnk_user);
++
++/** The id of a pad as hid.player_order lists it: "vvvv:pppp" or "vvvv:pppp:serial". */
++std::string PadOrderId(const rex::hid::PadIdentity& identity);
++
+ /** Makes the keystrokes of one user from the sequence of pad states it reads. */
+ class KeystrokeSynth {
+  public:
+diff --git a/src/hid/input_system.cpp b/src/hid/input_system.cpp
+index 7619cf3a..299b558d 100644
+--- a/src/hid/input_system.cpp
++++ b/src/hid/input_system.cpp
+@@ -162,6 +162,7 @@ void InputSystem::State::RefreshDevicesLocked(std::vector<ConnectionEvent>& even
+       detail::Device device;
+       device.key = {source, pad.id};
+       device.synthetic = synthetic;
++      device.keyboard_mouse = is_keyboard_mouse;
+       device.counts =
+           is_idle ? false : (is_keyboard_mouse ? !keyboard_mouse->IsPassthrough() : true);
+       device.pad = std::move(pad);
+@@ -182,7 +183,34 @@ void InputSystem::State::RefreshDevicesLocked(std::vector<ConnectionEvent>& even
+     }
+   }
+   devices = std::move(seen);
+-  users = detail::AssignUsers(devices, owner.GetSettings().shared_pads.Get());
++  {
++    const auto& settings = owner.GetSettings();
++    std::vector<std::string> order;
++    const std::string list = settings.player_order.Get();
++    size_t start = 0;
++    while (start <= list.size()) {
++      size_t end = list.find(',', start);
++      if (end == std::string::npos) end = list.size();
++      std::string item = list.substr(start, end - start);
++      while (!item.empty() && (item.front() == ' ' || item.front() == '\t')) item.erase(0, 1);
++      while (!item.empty() && (item.back() == ' ' || item.back() == '\t')) item.pop_back();
++      for (char& c : item.size() > 9 ? std::span<char>(item.data(), 9) : std::span<char>(item)) {
++        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
++      }
++      order.push_back(item);
++      start = end + 1;
++    }
++    users = detail::AssignUsers(devices, settings.shared_pads.Get(), order, settings.mnk_player.Get() - 1);
++    for (u32 user = 0; user < detail::kMaxUsers; ++user) {
++      for (const detail::DeviceKey& key : users[user]) {
++        if (const detail::Device* device = FindDeviceLocked(key); device && !device->synthetic) {
++          REXHID_INFO("Player {}: {} ({})", user + 1, device->pad.name, detail::PadOrderId(device->pad.identity));
++        } else if (device && device->keyboard_mouse) {
++          REXHID_INFO("Player {}: keyboard and mouse", user + 1);
++        }
++      }
++    }
++  }
+   UpdateConnectionsLocked(events);
+ }
+ 
+diff --git a/src/hid/sdl3/sdl3_input_driver.cpp b/src/hid/sdl3/sdl3_input_driver.cpp
+index 1f85181a..d6403038 100644
+--- a/src/hid/sdl3/sdl3_input_driver.cpp
++++ b/src/hid/sdl3/sdl3_input_driver.cpp
+@@ -402,7 +402,17 @@ void SDL3InputDriver::State::Pump() const {
+   if (!running || !events_up) {
+     return;
+   }
+-  std::ignore = context->RunOnUIThread([] { SDL_PumpEvents(); });
++  // Never wait for the UI thread here. Callers can hold the input system's lock, and the UI thread
++  // can need that same lock (closing a keyboard/message prompt releases the UI input block), which
++  // deadlocked the game when a XamShowKeyboardUI prompt was confirmed. Queue at most one pump.
++  static std::atomic<bool> queued{false};
++  if (queued.exchange(true)) {
++    return;
++  }
++  context->PostToUIThread([] {
++    queued.store(false);
++    SDL_PumpEvents();
++  });
+ }
+ 
+ SDL3InputDriver::SDL3InputDriver() : SettingOwner("hid.sdl") {}
+diff --git a/src/kernel/xboxkrnl/xboxkrnl_video.cpp b/src/kernel/xboxkrnl/xboxkrnl_video.cpp
+index a8dcc2f5..97246de9 100644
+--- a/src/kernel/xboxkrnl/xboxkrnl_video.cpp
++++ b/src/kernel/xboxkrnl/xboxkrnl_video.cpp
+@@ -9,6 +9,9 @@
+  * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
+  */
+ 
++#include <cstdlib>
++#include <cstdio>
++#include <chrono>
+ #include <algorithm>
+ #include <atomic>
+ #include <string>
+@@ -378,6 +381,36 @@ void VdSwap_entry(MappedVoid buffer_ptr, MappedVoid fetch_ptr, [[maybe_unused]]
+                   [[maybe_unused]] MappedVoid unk3, [[maybe_unused]] MappedVoid unk4,
+                   MappedU32 frontbuffer_ptr, MappedU32 texture_format_ptr,
+                   MappedU32 color_space_ptr, MappedU32 width, MappedU32 height) {
++  // LOCAL (benchmark): record every swap time (ns) to $BB_FRAMETIME_FILE when set.
++  if (const char* ft = std::getenv("BB_FRAMETIME_FILE")) {
++    static FILE* f = std::fopen(ft, "w");
++    static int n = 0;
++    if (f) {
++      std::fprintf(f, "%lld\n", (long long)std::chrono::duration_cast<std::chrono::nanoseconds>(
++                                     std::chrono::steady_clock::now().time_since_epoch()).count());
++      if ((++n & 255) == 0) std::fflush(f);
++    }
++  }
++  // LOCAL (benchmark): print frames per second when BB_FPS_LOG is set.
++  if (std::getenv("BB_FPS_LOG")) {
++    static std::atomic<u64> frames{0};
++    static std::atomic<i64> last_ns{0};
++    const i64 now = std::chrono::duration_cast<std::chrono::nanoseconds>(
++                        std::chrono::steady_clock::now().time_since_epoch()).count();
++    i64 prev = last_ns.load();
++    if (prev == 0) {
++      last_ns.compare_exchange_strong(prev, now);
++    }
++    const u64 n = ++frames;
++    prev = last_ns.load();
++    if (now - prev >= 1000000000LL && last_ns.compare_exchange_strong(prev, now)) {
++      const u64 count = frames.exchange(0);
++      (void)n;
++      std::fprintf(stderr, "[fps] %.1f\n", count * 1e9 / double(now - prev));
++      std::fflush(stderr);
++    }
++  }
++
+   assert(buffer_ptr);
+   assert(fetch_ptr);
+   assert(frontbuffer_ptr);
+diff --git a/src/xam/user_profile.cpp b/src/xam/user_profile.cpp
+index bb33b780..f2c43c67 100644
+--- a/src/xam/user_profile.cpp
++++ b/src/xam/user_profile.cpp
+@@ -19,12 +19,20 @@
+ #include <rex/xam/content_manager.h>
+ #include <rex/xam/user_profile.h>
+ 
++#include "xam/xam_module.h"
++
+ namespace rex::xam {
+ 
+ UserProfile::UserProfile() {
+   // A title rejects any XUID with bits 54 or 55 set (mask 0x00C0000000000000).
+   xuid_ = 0xB13EBABEBABEBABE;
+   name_ = "User";
++  // Name from kernel.user_name (gamertags are at most 15 characters).
++  if (const auto* setting = GetXAMSettings().user_name) {
++    std::string name = setting->Get();
++    if (name.size() > 15) name.resize(15);
++    if (!name.empty()) name_ = name;
++  }
+ 
+   // XPROFILE_GAMER_YAXIS_INVERSION
+   AddSetting(std::make_unique<Int32Setting>(0x10040002, 0));
+diff --git a/src/xam/xam_module.cpp b/src/xam/xam_module.cpp
+index 6d0f5fa0..81212008 100644
+--- a/src/xam/xam_module.cpp
++++ b/src/xam/xam_module.cpp
+@@ -87,6 +87,11 @@ Result<void> XAMModule::Init() {
+     return Err(license_mask.error());
+   }
+   found.license_mask = *license_mask;
++  auto user_name = FindSetting<std::string>(*settings_, "kernel.user_name");
++  if (!user_name) {
++    return Err(user_name.error());
++  }
++  found.user_name = *user_name;
+   g_settings = found;
+   return {};
+ }
+diff --git a/src/xam/xam_module.h b/src/xam/xam_module.h
+index 208b74f4..2f39d66a 100644
+--- a/src/xam/xam_module.h
++++ b/src/xam/xam_module.h
+@@ -34,6 +34,7 @@ struct XAMSettings {
+   Setting<bool>* headless = nullptr;    /**< System dialogs return immediately without showing. */
+   Setting<u32>* user_country = nullptr; /**< Console country code. */
+   Setting<u32>* license_mask = nullptr; /**< Content license mask. */
++  Setting<std::string>* user_name = nullptr; /**< Name of the signed-in profile. */
+ };
+ 
+ /** Returns the settings the XAM exports read. */

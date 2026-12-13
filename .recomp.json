@@ -1,0 +1,25 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Backbreaker: Vengeance",
+  "system": "Xbox 360",
+  "type": "recomp",
+  "original": {
+    "revision": "0.0.0.2 (Xbox Live Arcade, no title update)",
+    "serial": "58410B39",
+    "sha1": "b873fd29646c0edee03b9ccad8c43ea0281700e2"
+  },
+  "project": "Backbreaker: Vengeance Recompilation",
+  "status": "in-progress",
+  "targets": [
+    "Linux",
+    "Windows"
+  ],
+  "toolchain": "ReXGlue",
+  "approach": "Static recompilation of default.xex with the ReXGlue SDK; the code is generated on the user's machine from their own copy.",
+  "maintainers": [
+    {
+      "name": "lionnnn1",
+      "link": "https://github.com/lionnnn1"
+    }
+  ]
+}

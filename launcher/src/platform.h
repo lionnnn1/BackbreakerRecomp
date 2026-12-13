@@ -18,6 +18,10 @@ struct ProjectPaths {
   std::filesystem::path launcher_settings;  // root/launcher/launcher.toml
   std::filesystem::path rexglue_tool;  // `rexglue` (vfs dump, init achievements)
   bool packaged = false;               // portable package layout (bin/, launcher/, tools/)
+  // Writable folder for the game files, settings, saves, logs and caches. The root, unless
+  // BB_DATA_DIR is set (the AppImage sets it: its own files are read-only).
+  std::filesystem::path data_dir;
+  std::filesystem::path cache_dir;     // launcher caches (achievement list): root/launcher/cache or data_dir/cache
   // Building the game from the user's own default.xex ("Prepare game"):
   std::filesystem::path project_dir;   // root/backbreaker_opt (development tree) or root/backbreaker
   std::filesystem::path build_dir;     // project_dir/out/build/opt

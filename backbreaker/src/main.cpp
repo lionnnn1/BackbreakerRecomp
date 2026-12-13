@@ -314,8 +314,20 @@ bool AfmfInstalled() {
   return false;
 }
 
+// The folder this install keeps its settings, saves and logs in: --app.root when given (the AppImage
+// passes a folder in the user's home, its own files being read-only), else the program's folder.
+// Usable before the settings are loaded.
+std::filesystem::path DataRoot() {
+  const std::vector<std::string> args = portable::CommandLine();
+  for (size_t i = 0; i < args.size(); ++i) {
+    if (args[i].rfind("--app.root=", 0) == 0) return args[i].substr(11);
+    if (args[i] == "--app.root" && i + 1 < args.size()) return args[i + 1];
+  }
+  return portable::ExePath().parent_path();
+}
+
 // backbreaker.frame_generation before the settings are loaded: the command line wins, then the
-// config file next to the binary ([backbreaker] frame_generation = true).
+// config file in the data folder ([backbreaker] frame_generation = true).
 bool FrameGenerationRequested() {
   std::optional<bool> value;
   {
@@ -326,9 +338,9 @@ bool FrameGenerationRequested() {
     }
   }
   if (value) return *value;
-  const auto exe = portable::ExePath();
-  if (exe.empty()) return false;
-  std::ifstream config(exe.parent_path() / "backbreaker.toml");
+  const auto root = DataRoot();
+  if (root.empty()) return false;
+  std::ifstream config(root / "backbreaker.toml");
   std::string line, section;
   while (std::getline(config, line)) {
     const auto first = line.find_first_not_of(" \t");
@@ -345,15 +357,16 @@ bool FrameGenerationRequested() {
   return false;
 }
 
-// Button prompts: builds (or reuses) the patch pack for a prompt set next to the binary, in
-// prompts/<set>/, with tools/make_prompts.py from the project folder, and returns its folder.
+// Button prompts: builds (or reuses) the patch pack for a prompt set in the data folder, in
+// prompts/<set>/, with tools/make_prompts.py from the program's folder or a parent, and returns its folder.
 // The keyboard set is rebuilt whenever the config file (key bindings) is newer than the pack.
 std::optional<std::filesystem::path> PreparePrompts(const std::string& set) {
   namespace fs = std::filesystem;
   std::error_code ec;
   const fs::path exe_dir = portable::ExePath().parent_path();
   if (exe_dir.empty()) return std::nullopt;
-  const fs::path dir = exe_dir / "prompts" / set;
+  const fs::path config = REX_PATHS().config_file.Get();
+  const fs::path dir = config.parent_path() / "prompts" / set;
   const fs::path pack = dir / "PatchPackedOutputX360.pkh";
   fs::path script;
   for (fs::path p = exe_dir; !p.empty() && p != p.root_path(); p = p.parent_path()) {
@@ -362,7 +375,6 @@ std::optional<std::filesystem::path> PreparePrompts(const std::string& set) {
       break;
     }
   }
-  const fs::path config = exe_dir / "backbreaker.toml";
   bool stale = !fs::exists(pack, ec);
   if (!stale && !script.empty() && fs::last_write_time(script, ec) > fs::last_write_time(pack, ec)) stale = true;
   if (!stale && set == "keyboard" && fs::exists(config, ec) &&
@@ -374,7 +386,8 @@ std::optional<std::filesystem::path> PreparePrompts(const std::string& set) {
       REXLOG_WARN("backbreaker: button prompts '{}': tools/make_prompts.py not found", set);
       return fs::exists(pack, ec) ? std::optional<fs::path>(dir) : std::nullopt;
     }
-    const fs::path game_dir = script.parent_path().parent_path() / "game";
+    fs::path game_dir = GetSetting("title.game_root");
+    if (game_dir.empty()) game_dir = script.parent_path().parent_path() / "game";
     std::vector<std::string> args = {"python3", script.string(), set, dir.string(), "--game", game_dir.string(),
                                      "--config", config.string()};
     int rc = portable::RunAndWait(args);
@@ -820,7 +833,7 @@ class BackbreakerApp : public rex::app::TitleApp {
     {
       std::error_code ec;
       const auto exe_dir = portable::ExePath().parent_path();
-      for (const auto& candidate : {exe_dir / "game", exe_dir.parent_path() / "game"}) {
+      for (const auto& candidate : {DataRoot() / "game", exe_dir / "game", exe_dir.parent_path() / "game"}) {
         if (std::filesystem::exists(candidate / "default.xex", ec)) {
           title("title.game_root", candidate.string().c_str());
           break;

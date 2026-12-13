@@ -48,7 +48,7 @@ bool Extract(const fs::path& tool, const fs::path& xex, const fs::path& out_dir,
 
 }  // namespace
 
-bool LoadAchievements(const fs::path& root, const fs::path& game_dir, const fs::path& user_dir,
+bool LoadAchievements(const fs::path& cache_root, const fs::path& tool, const fs::path& game_dir, const fs::path& user_dir,
                       std::vector<AchievementInfo>& out, std::string& error) {
   out.clear();
   std::error_code ec;
@@ -57,12 +57,10 @@ bool LoadAchievements(const fs::path& root, const fs::path& game_dir, const fs::
     error = "Install the game files to see the achievements.";
     return false;
   }
-  const fs::path cache = root / "launcher/cache/achievements";
+  const fs::path cache = cache_root / "achievements";
   const fs::path list = cache / "achievements.toml";
   // Extract again when the game files are newer than the cached list (a reinstall).
   if (!fs::exists(list, ec) || fs::last_write_time(xex, ec) > fs::last_write_time(list, ec)) {
-    const fs::path tool = fs::exists(root / "bin/rexglue", ec) ? root / "bin/rexglue"  // package
-                                                               : root / "rexglue-sdk/out/install/opt/bin/rexglue";
     if (!Extract(tool, xex, cache, error)) return false;
   }
   toml::table table;

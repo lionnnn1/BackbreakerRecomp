@@ -20,6 +20,6 @@ struct AchievementInfo {
 };
 
 // Loads the list (extracting it first if needed). Returns false with an error message on failure.
-bool LoadAchievements(const std::filesystem::path& root, const std::filesystem::path& game_dir,
+bool LoadAchievements(const std::filesystem::path& cache_root, const std::filesystem::path& tool, const std::filesystem::path& game_dir,
                       const std::filesystem::path& user_dir, std::vector<AchievementInfo>& out,
                       std::string& error);

@@ -88,8 +88,6 @@ ProjectPaths FindProjectPaths() {
   p.root = root;
   p.run_script = root / "run_backbreaker.sh";
   p.game_dir = root / "game";
-  // Test hook: install into another folder.
-  if (const char* dir = std::getenv("BB_LAUNCHER_GAME_DIR")) p.game_dir = dir;
   p.logs_dir = root / "logs";
   p.launcher_settings = root / "launcher/launcher.toml";
   // Portable package (tools/package_linux.sh): the game and its libraries in bin/.
@@ -105,6 +103,20 @@ ProjectPaths FindProjectPaths() {
   p.config_file = game_build / "backbreaker.toml";
   p.user_dir = game_build / "user";
   p.rexglue_tool = p.packaged ? root / "bin/rexglue" : p.sdk_prefix / "bin/rexglue";
+  p.data_dir = root;
+  p.cache_dir = root / "launcher/cache";
+  if (const char* data = std::getenv("BB_DATA_DIR"); data && *data) {
+    p.data_dir = data;
+    fs::create_directories(p.data_dir, ec);
+    p.game_dir = p.data_dir / "game";
+    p.logs_dir = p.data_dir / "logs";
+    p.launcher_settings = p.data_dir / "launcher.toml";
+    p.config_file = p.data_dir / "backbreaker.toml";
+    p.user_dir = p.data_dir / "user";
+    p.cache_dir = p.data_dir / "cache";
+  }
+  // Test hook: install into another folder.
+  if (const char* dir = std::getenv("BB_LAUNCHER_GAME_DIR")) p.game_dir = dir;
   return p;
 }
 

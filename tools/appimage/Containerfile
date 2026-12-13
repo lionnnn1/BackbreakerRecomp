@@ -1,0 +1,14 @@
+# Build environment for the Linux release (AppImage): Ubuntu 24.04 (glibc 2.39), so the binaries run on
+# Ubuntu 24.04+, Debian 13, Fedora 40+, SteamOS and current Arch-based systems. clang 20 from apt.llvm.org.
+FROM docker.io/library/ubuntu:24.04
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      ca-certificates wget gnupg lsb-release software-properties-common git cmake ninja-build pkg-config \
+      python3 file patchelf libstdc++-14-dev \
+      libx11-dev libx11-xcb-dev libxcb1-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev \
+      libwayland-dev wayland-protocols libdecor-0-dev libegl-dev libgl-dev libdrm-dev libgbm-dev \
+      libasound2-dev libpulse-dev libpipewire-0.3-dev libudev-dev libdbus-1-dev libibus-1.0-dev \
+      libvulkan-dev \
+ && wget -qO /tmp/llvm.sh https://apt.llvm.org/llvm.sh && bash /tmp/llvm.sh 20 \
+ && ln -sf /usr/bin/clang-20 /usr/local/bin/clang && ln -sf /usr/bin/clang++-20 /usr/local/bin/clang++ \
+ && ln -sf /usr/bin/ld.lld-20 /usr/local/bin/ld.lld && ln -sf /usr/bin/llvm-ar-20 /usr/local/bin/llvm-ar \
+ && rm -rf /var/lib/apt/lists/*

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Backbreaker: Vengeance Recompilation
+Comment=Native port of Backbreaker: Vengeance (needs your own copy of the game)
+Exec=AppRun
+Icon=backbreaker-recomp
+Categories=Game;SportsGame;
+Terminal=false

@@ -672,7 +672,7 @@ class Launcher {
         case kSettings: screen_ = Screen::kSettings; break;
         case kInstall: screen_ = Screen::kInstall; break;
         case kPrepare: screen_ = Screen::kPrepare; break;
-        case kGameFolder: OpenFolder(paths_.root); break;
+        case kGameFolder: OpenFolder(paths_.data_dir); break;
         case kLogsFolder: OpenFolder(paths_.logs_dir); break;
         case kQuit: quit_ = true; break;
       }
@@ -1351,7 +1351,7 @@ class Launcher {
     rows.Info("Profile ID", "B13EBABEBABEBABE", nullptr);
     if (!achievements_loaded_) {
       achievements_error_.clear();
-      LoadAchievements(paths_.root, paths_.game_dir, paths_.user_dir, achievements_, achievements_error_);
+      LoadAchievements(paths_.cache_dir, paths_.rexglue_tool, paths_.game_dir, paths_.user_dir, achievements_, achievements_error_);
       achievements_loaded_ = true;
     }
     int got = 0, score = 0;
@@ -1437,7 +1437,7 @@ class Launcher {
   void DrawAchievementRows(RowList& rows) {
     if (!achievements_loaded_) {
       achievements_error_.clear();
-      LoadAchievements(paths_.root, paths_.game_dir, paths_.user_dir, achievements_, achievements_error_);
+      LoadAchievements(paths_.cache_dir, paths_.rexglue_tool, paths_.game_dir, paths_.user_dir, achievements_, achievements_error_);
       achievements_loaded_ = true;
     }
     if (!achievements_error_.empty()) {

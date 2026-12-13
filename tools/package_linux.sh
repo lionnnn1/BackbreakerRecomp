@@ -53,18 +53,7 @@ if [ "$SEED" = 1 ] && ls "$CACHE"/58410B39.* >/dev/null 2>&1; then
 fi
 
 # Start scripts.
-cat > "$PKG/run_backbreaker.sh" <<'EOF'
-#!/bin/sh
-# Starts the game (the launcher's Play button runs this). Extra arguments go to the game.
-cd "$(dirname "$0")" || exit 1
-ROOT="$PWD"
-mkdir -p logs
-LOG="logs/run_$(date +%Y%m%d-%H%M%S).log"
-# One console audio frame per host audio callback (garbled music otherwise).
-export SDL_AUDIO_DEVICE_SAMPLE_FRAMES="${SDL_AUDIO_DEVICE_SAMPLE_FRAMES:-256}"
-cd bin || exit 1
-./backbreaker --title.game_root="$ROOT/game" "$@" 2>&1 | tee "$ROOT/$LOG"
-EOF
+cp "$ROOT/tools/packaging/run_backbreaker.sh" "$PKG/run_backbreaker.sh"
 cat > "$PKG/Backbreaker Launcher.sh" <<'EOF'
 #!/bin/sh
 # Opens the launcher: install the game files, change settings, play.

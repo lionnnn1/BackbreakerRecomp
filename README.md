@@ -9,9 +9,11 @@ and modern-PC extras.
 > **This is an unofficial fan project.** It is not affiliated with, endorsed by, or connected to NaturalMotion,
 > NaturalMotion Games, Zynga, Microsoft, or anyone else involved with the original game.
 >
-> **This repository contains no game files, no game code and no game assets.** You need your own, legally obtained
-> copy of the game (see [Requirements](#requirements)). The recompiled code is generated on your own machine, from
-> your own copy of the game, when you build the project. The launcher only installs files you provide.
+> **No game files or assets are included, here or in the releases.** You need your own, legally obtained copy of
+> the game (see [Requirements](#requirements)); the launcher installs it from the files you provide. This
+> repository holds only the port's own source code. The release downloads add the game's program code translated
+> into a native PC program (that is what a recompilation is), but none of the game's data: no textures, models,
+> sounds, music, levels or videos. Without your copy of the game it does nothing.
 
 > [!WARNING]
 > Do not ask for game files, and do not share them in issues or discussions: such posts are closed. Builds of this

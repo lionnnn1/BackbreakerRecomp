@@ -59,6 +59,13 @@ const char* kFlags = "-march=x86-64-v3";
 
 }  // namespace
 
+std::vector<std::string> SdkConfigureCommand(const fs::path& sdk_src, const fs::path& sdk_prefix) {
+  return {"cmake", "-S", sdk_src.string(), "-B", (sdk_src / "out/build/opt").string(), "-G", "Ninja",
+          "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_C_COMPILER=clang", "-DCMAKE_CXX_COMPILER=clang++",
+          std::string("-DCMAKE_C_FLAGS=") + kFlags, std::string("-DCMAKE_CXX_FLAGS=") + kFlags,
+          "-DCMAKE_CXX_STANDARD=23", "-DCMAKE_INSTALL_PREFIX=" + sdk_prefix.string()};
+}
+
 Preparer::Preparer(ProjectPaths paths) : paths_(std::move(paths)) {}
 
 Preparer::~Preparer() {
@@ -207,12 +214,11 @@ void Preparer::Run() {
   const double game_from = sdk_installed ? 0.05 : 0.45;
   if (ok && !sdk_installed) {
     const fs::path sdk_build = paths_.sdk_src / "out/build/opt";
-    SetStep("Configuring the ReXGlue SDK", 0.05, 0.07);
-    ok = RunBuildTool({"cmake", "-S", paths_.sdk_src.string(), "-B", sdk_build.string(), "-G", "Ninja",
-                       "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_C_COMPILER=clang", "-DCMAKE_CXX_COMPILER=clang++",
-                       std::string("-DCMAKE_C_FLAGS=") + kFlags, std::string("-DCMAKE_CXX_FLAGS=") + kFlags,
-                       "-DCMAKE_CXX_STANDARD=23", "-DCMAKE_INSTALL_PREFIX=" + paths_.sdk_prefix.string()},
-                      "Configuring the SDK");
+    // Installing from a package may already have configured it (to build the extractor).
+    if (!fs::exists(sdk_build / "CMakeCache.txt", ec)) {
+      SetStep("Configuring the ReXGlue SDK", 0.05, 0.07);
+      ok = RunBuildTool(SdkConfigureCommand(paths_.sdk_src, paths_.sdk_prefix), "Configuring the SDK");
+    }
     if (ok) {
       SetStep("Building the ReXGlue SDK (first time only)", 0.07, game_from);
       ok = RunBuildTool({"cmake", "--build", sdk_build.string(), "--target", "install"}, "Building the SDK");

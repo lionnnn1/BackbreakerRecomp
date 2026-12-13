@@ -1,5 +1,6 @@
 #include "install.h"
 
+#include "prepare.h"  // SdkConfigureCommand
 #include "sha1.h"
 
 #include <fcntl.h>
@@ -250,10 +251,36 @@ bool Installer::Unpack(const fs::path& source, const fs::path& work, int depth, 
       return Unpack(dest, work, depth + 1, out);
     case Kind::kStfs:
     case Kind::kDisc: {
-      std::error_code tool_ec;
-      const fs::path tool = fs::exists(root_ / "bin/rexglue", tool_ec) ? root_ / "bin/rexglue"  // package
-                                                                       : root_ / "rexglue-sdk/out/install/opt/bin/rexglue";
-      if (!fs::exists(tool, ec)) return Fail("Missing the extractor " + tool.string());
+      // The extractor is the SDK's rexglue tool: in a package bin/, else the installed SDK, else the
+      // SDK build folder. In a fresh checkout none exists yet, so it is built here (the SDK build folder
+      // is the one "Prepare game" uses later, so nothing is built twice).
+      const fs::path sdk_src = root_ / "rexglue-sdk";
+      const fs::path sdk_prefix = sdk_src / "out/install/opt";
+      fs::path tool;
+      for (const fs::path& candidate : {root_ / "bin/rexglue", sdk_prefix / "bin/rexglue", sdk_src / "out/linux-amd64/rexglue"}) {
+        if (tool.empty() && fs::exists(candidate, ec)) tool = candidate;
+      }
+      if (tool.empty()) {
+        if (!fs::exists(sdk_src / "CMakeLists.txt", ec))
+          return Fail("The extractor needs the ReXGlue SDK, which is missing (" + sdk_src.string() +
+                      "). Run tools/get_sdk.sh first, or install from a folder of extracted files.");
+        const std::vector<std::string> missing = Preparer::MissingTools();
+        if (!missing.empty()) {
+          std::string list;
+          for (const std::string& m : missing) list += (list.empty() ? "" : ", ") + m;
+          return Fail("Building the extractor needs: " + list + ". Install clang, lld, cmake and ninja from your "
+                      "distribution, or install from a folder of extracted files.");
+        }
+        const fs::path sdk_build = sdk_src / "out/build/opt";
+        if (!fs::exists(sdk_build / "CMakeCache.txt", ec)) {
+          SetStep("Preparing the extractor (first time only): configuring");
+          if (!RunTool(SdkConfigureCommand(sdk_src, sdk_prefix), {}, 0)) return false;
+        }
+        SetStep("Preparing the extractor (first time only): building, about a minute");
+        if (!RunTool({"cmake", "--build", sdk_build.string(), "--target", "rexglue"}, {}, 0)) return false;
+        tool = sdk_src / "out/linux-amd64/rexglue";
+        if (!fs::exists(tool, ec)) return Fail("The extractor was built but not found at " + tool.string());
+      }
       SetStep("Extracting game package " + source.filename().string(), 0);
       if (!RunTool({tool.string(), "vfs", "dump", source.string(), dest.string()}, dest, size)) return false;
       if (!FindGameRoot(dest, out)) return Fail("The package held no default.xex.");

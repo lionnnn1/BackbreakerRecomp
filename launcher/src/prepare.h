@@ -14,6 +14,11 @@
 #include "install.h"  // InstallSnapshot
 #include "platform.h"
 
+// The command that configures the SDK build (rexglue-sdk/out/build/opt, Release, AVX2, installed into
+// sdk_prefix). Shared with the installer, which builds only the extractor tool from it.
+std::vector<std::string> SdkConfigureCommand(const std::filesystem::path& sdk_src,
+                                             const std::filesystem::path& sdk_prefix);
+
 class Preparer {
  public:
   explicit Preparer(ProjectPaths paths);

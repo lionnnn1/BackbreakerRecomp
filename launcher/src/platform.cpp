@@ -11,6 +11,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <mutex>
+#include <vector>
 
 #define VK_NO_PROTOTYPES
 #include <vulkan/vulkan.h>
@@ -20,6 +22,12 @@ extern char** environ;
 namespace fs = std::filesystem;
 
 namespace {
+
+// Processes started by SpawnDetached (the game, file managers). Only these are reaped by
+// ReapChildren: the installer and the prepare step wait for their own tools, and a waitpid(-1) here
+// would steal those exit codes ("Lost track of ...").
+std::mutex g_detached_mutex;
+std::vector<pid_t> g_detached;
 
 // Spawns argv detached: own session, stdin/stdout/stderr on /dev/null, no other inherited files
 // (the launcher's window and GPU handles must not leak into the game).
@@ -56,6 +64,8 @@ pid_t SpawnDetached(const std::vector<std::string>& args, std::string& error) {
     error = "Could not start " + args[0] + ": " + std::strerror(rc);
     return -1;
   }
+  std::lock_guard lock(g_detached_mutex);
+  g_detached.push_back(pid);
   return pid;
 }
 
@@ -172,8 +182,16 @@ std::vector<std::string> SplitArgs(const std::string& text) {
 }
 
 void ReapChildren() {
-  int status = 0;
-  while (waitpid(-1, &status, WNOHANG) > 0) {
+  std::lock_guard lock(g_detached_mutex);
+  for (size_t i = 0; i < g_detached.size();) {
+    int status = 0;
+    const pid_t r = waitpid(g_detached[i], &status, WNOHANG);
+    if (r == g_detached[i] || r < 0) {
+      g_detached[i] = g_detached.back();
+      g_detached.pop_back();
+    } else {
+      ++i;
+    }
   }
 }
 

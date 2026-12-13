@@ -23,7 +23,12 @@ cp -a "$IN/launcher/lib/." "$APPDIR/launcher/lib/"
 cp "$ROOT/tools/make_prompts.py" "$ROOT/tools/pk_tool.py" "$APPDIR/tools/"
 P="$ROOT/tools/packaging"
 cp "$P/run_backbreaker.sh" "$P/AppRun" "$APPDIR/"
-cp "$P/backbreaker-recomp.desktop" "$P/backbreaker-recomp.png" "$APPDIR/"
+cp "$P/backbreaker-recomp.desktop" "$APPDIR/"
+# Icon: the game's own title image, taken from your copy (the launcher extracts it from default.xex into
+# launcher/cache/achievements/icons/ when the Achievements page is opened). Not kept in the repository.
+ICON="$ROOT/launcher/cache/achievements/icons/title.png"
+[ -f "$ICON" ] || { echo "missing $ICON: open the launcher's Achievements page once (it extracts the icons)"; exit 1; }
+cp "$ICON" "$APPDIR/backbreaker-recomp.png"
 ln -sf backbreaker-recomp.png "$APPDIR/.DirIcon"
 chmod +x "$APPDIR/AppRun" "$APPDIR/run_backbreaker.sh"
 cat > "$APPDIR/README.txt" <<'EOF'

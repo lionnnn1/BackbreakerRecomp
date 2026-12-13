@@ -44,7 +44,7 @@ and modern-PC extras.
 - **Linux:** x86-64 with a Vulkan 1.3 driver (Mesa RADV/ANV or NVIDIA) and glibc 2.38 or newer (Ubuntu 24.04,
   Fedora 39, Arch and similar or newer).
 - **Windows:** Windows 10 or 11 (64-bit) with a Vulkan 1.3 or Direct3D 12 GPU. The Visual C++ runtime is included.
-- A CPU with AVX2 (x86-64-v3: Intel Haswell 2013 / AMD Excavator 2015 or newer).
+- **CPU:** Intel Core 4th gen (2013) or newer, or any AMD Ryzen.
 - To build: clang (C++23), CMake 3.25+, Ninja, and the ReXGlue SDK v0.14.0 with this project's SDK changes
   ([`sdk_changes/`](sdk_changes)).
 

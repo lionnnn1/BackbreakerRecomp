@@ -77,7 +77,7 @@ Settings are on the launcher's Settings page and in game with F1. Your settings 
 in bin/ (backbreaker.toml, user/); logs are in logs/.
 
 Requirements
-- A 64-bit x86 CPU with AVX2 (Intel Haswell / AMD Zen or newer).
+- An Intel Core 4th gen (2013) or newer or any AMD Ryzen CPU.
 - A Vulkan 1.3 GPU driver (Mesa RADV / ANV, or NVIDIA).
 - A recent Linux distribution: built on Arch-based CachyOS (glibc 2.44). Older distributions
   (for example Ubuntu 22.04) will fail to start it with a "GLIBC_... not found" message.

@@ -77,8 +77,8 @@ This package contains NO game files. You need your own copy of Backbreaker: Veng
 In game: F1 = options, F3 = debug overlay, F4 = all settings. Settings and saves are kept in bin\
 (backbreaker.toml, user\); logs in logs\. The first runs compile shaders, so expect short stutters.
 
-Requirements: Windows 10 or 11 (64-bit), a GPU with Vulkan 1.3 or Direct3D 12, a CPU with AVX2
-(Intel Haswell 2013 / AMD Excavator 2015 or newer). The Visual C++ runtime is included.
+Requirements: Windows 10 or 11 (64-bit), a GPU with Vulkan 1.3 or Direct3D 12, an Intel Core
+4th gen (2013) or newer or any AMD Ryzen CPU. The Visual C++ runtime is included.
 
 Builds of this port are published only on the project's GitHub Releases page.
 EOF

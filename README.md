@@ -49,8 +49,8 @@ and modern-PC extras.
 
 - **Launcher**: installs the game from your package/folder, Settings pages (graphics, audio, gameplay, controls,
   keyboard, gamepad, split-screen, profiles, achievements, advanced), Play, close a stuck game.
-- **In-game options menu (F1)**: frame rate, render resolution (1x-3x), anisotropic filtering, FXAA, aspect ratio,
-  field of view, button prompts, performance overlay, menu theme, volume.
+- **In-game settings menu (F1)**: the launcher's Settings pages, in game: every tab and option, changed live where
+  the game allows it (the rest apply after a restart, which the menu offers). Keyboard, mouse or controller.
 - **Native look by default**: 720p, 30 fps, no forced filtering, as on the console. Everything else is optional.
 - **Ultrawide** (21:9, 32:9) with the 2D layer kept centred, and a field-of-view setting.
 - **Button prompts**: original, modern Xbox, PlayStation, Switch, or your own keyboard keys, drawn from the game's
@@ -89,7 +89,7 @@ used only to identify the game this port is for. All game content belongs to its
 - [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk): the static recompiler and runtime this port is built on.
 - [Xenia](https://github.com/xenia-project/xenia): the Xbox 360 research project much of the SDK's runtime comes from.
 - [Dear ImGui](https://github.com/ocornut/imgui) by Omar Cornut: the launcher and in-game menus.
-- **F1 menu "Dark" theme**: "DarkStyle", shared in Dear ImGui's style thread:
+- **"Dark" theme of the in-game panels**: "DarkStyle", shared in Dear ImGui's style thread:
   https://github.com/ocornut/imgui/issues/707#issuecomment-4107169777
 - [SDL](https://www.libsdl.org/) (windowing, input, audio), [toml++](https://github.com/marzer/tomlplusplus)
   (settings files), and the other libraries bundled with the SDK.

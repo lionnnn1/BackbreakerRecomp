@@ -30,8 +30,18 @@
 #include <thread>
 
 #include <imgui.h>
+#include <imgui_internal.h>  // RegisterUserTexture
+#include <SDL3/SDL.h>
+
+#include <cmath>
+#include <cstring>
+#include <ctime>
+#include <map>
 
 #include <rex/app/title_app.h>
+#include <rex/filesystem/xdbf.h>
+#include <rex/kernel/title_runtime.h>
+#include <rex/xam/achievement_manager.h>
 #include <rex/gpu/graphics_system.h>
 #include <rex/shader_warmup.h>
 #include <rex/input_keys.h>
@@ -41,6 +51,8 @@
 #include <rex/ui/ui_system.h>
 
 #include "backbreaker_settings.h"
+#include "platform.h"
+#include "settings_pages.h"
 #include "generated/default/backbreaker_init.h"
 
 #ifndef _WIN32
@@ -406,298 +418,358 @@ std::optional<std::filesystem::path> PreparePrompts(const std::string& set) {
   return dir;
 }
 
-class OptionsOverlay final : public rex::ui::DialogBase {
- public:
-  explicit OptionsOverlay(rex::ui::IUISystem& ui) : ui_(ui) {}
+// F1: the port menu. The same settings pages as the launcher (launcher/src/settings_pages.cpp), drawn
+// over the game. Changes are written to backbreaker.toml at once (the file the launcher edits too) and
+// applied to the running game where the setting allows it; the rest apply after a restart.
+std::string ImGuiKeyGameName(ImGuiKey key) {
+  if (key >= ImGuiKey_A && key <= ImGuiKey_Z) return std::string(1, static_cast<char>('A' + (key - ImGuiKey_A)));
+  if (key >= ImGuiKey_0 && key <= ImGuiKey_9) return std::string(1, static_cast<char>('0' + (key - ImGuiKey_0)));
+  if (key >= ImGuiKey_F2 && key <= ImGuiKey_F12) return "F" + std::to_string(2 + (key - ImGuiKey_F2));
+  if (key >= ImGuiKey_Keypad0 && key <= ImGuiKey_Keypad9) return "Numpad" + std::to_string(key - ImGuiKey_Keypad0);
+  switch (key) {
+    case ImGuiKey_GraveAccent: return "Backtick";
+    case ImGuiKey_Minus: return "Minus";
+    case ImGuiKey_Equal: return "Plus";
+    case ImGuiKey_Comma: return "Comma";
+    case ImGuiKey_Period: return "Period";
+    case ImGuiKey_Semicolon: return "Semicolon";
+    case ImGuiKey_Slash: return "Slash";
+    case ImGuiKey_Backslash: return "Backslash";
+    case ImGuiKey_LeftBracket: return "LBracket";
+    case ImGuiKey_RightBracket: return "RBracket";
+    case ImGuiKey_Apostrophe: return "Quote";
+    case ImGuiKey_Enter: return "Return";
+    case ImGuiKey_KeypadEnter: return "NumpadEnter";
+    case ImGuiKey_Space: return "Space";
+    case ImGuiKey_Tab: return "Tab";
+    case ImGuiKey_Backspace: return "Backspace";
+    case ImGuiKey_Delete: return "Delete";
+    case ImGuiKey_Insert: return "Insert";
+    case ImGuiKey_Home: return "Home";
+    case ImGuiKey_End: return "End";
+    case ImGuiKey_PageUp: return "PageUp";
+    case ImGuiKey_PageDown: return "PageDown";
+    case ImGuiKey_LeftArrow: return "Left";
+    case ImGuiKey_RightArrow: return "Right";
+    case ImGuiKey_UpArrow: return "Up";
+    case ImGuiKey_DownArrow: return "Down";
+    case ImGuiKey_LeftShift: case ImGuiKey_RightShift: return "Shift";
+    case ImGuiKey_LeftCtrl: case ImGuiKey_RightCtrl: return "Control";
+    case ImGuiKey_LeftAlt: case ImGuiKey_RightAlt: return "Alt";
+    case ImGuiKey_KeypadAdd: return "NumpadPlus";
+    case ImGuiKey_KeypadSubtract: return "NumpadMinus";
+    case ImGuiKey_KeypadMultiply: return "NumpadStar";
+    case ImGuiKey_KeypadDivide: return "NumpadSlash";
+    case ImGuiKey_CapsLock: return "CapsLock";
+    default: return {};
+  }
+}
 
-  // The menu is for the mouse and keyboard; keep the pad input away from the game while it is open.
+std::string FormatFiletime(uint64_t filetime) {
+  if (!filetime) return {};
+  const time_t t = static_cast<time_t>(filetime / 10000000ULL - 11644473600ULL);
+  char buf[32] = {};
+  std::tm tm{};
+#ifdef _WIN32
+  localtime_s(&tm, &t);
+#else
+  localtime_r(&t, &tm);
+#endif
+  std::strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M", &tm);
+  return buf;
+}
+
+ImFont* PortMenuFont() {
+  static ImFont* font = nullptr;
+  static bool tried = false;
+  if (tried) return font ? font : ImGui::GetFont();
+  tried = true;
+  const char* candidates[] = {
+      "/usr/share/fonts/liberation/LiberationSerif-Regular.ttf",
+      "/usr/share/fonts/liberation-serif/LiberationSerif-Regular.ttf",
+      "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf",
+      "/usr/share/fonts/TTF/DejaVuSerif.ttf",
+      "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
+      "/usr/share/fonts/TTF/DejaVuSans.ttf",
+      "C:\\Windows\\Fonts\\georgia.ttf",
+      "C:\\Windows\\Fonts\\segoeui.ttf",
+  };
+  for (const char* path : candidates) {
+    std::error_code ec;
+    if (std::filesystem::exists(path, ec)) {
+      if ((font = ImGui::GetIO().Fonts->AddFontFromFileTTF(path, 20.0f))) break;
+    }
+  }
+  return font ? font : ImGui::GetFont();
+}
+
+class OptionsOverlay final : public rex::ui::DialogBase, public SettingsHost {
+ public:
+  explicit OptionsOverlay(rex::ui::IUISystem& ui)
+      : ui_(ui), paths_(FindProjectPaths()), config_(REX_PATHS().config_file.Get()), pages_(*this) {
+    std::string err;
+    config_.Load(err);
+    if (!err.empty()) pages_.SetError(err);
+    if (const char* spec = std::getenv("BB_F1_TAB")) {  // test hook: BB_F1_TAB=<tab>[:<row>]
+      int t = 0, r = 0;
+      std::sscanf(spec, "%d:%d", &t, &r);
+      pages_.OpenTab(t, r);
+    }
+  }
+  ~OptionsOverlay() override {
+    if (ImGui::GetCurrentContext())
+      for (auto& [id, tex] : icons_)
+        if (tex) ImGui::UnregisterUserTexture(tex.get());
+  }
+
+  // The menu takes the keyboard, mouse and pads while it is open.
   bool WantsExclusiveInput() const override { return true; }
 
   bool Draw(ImGuiIO& io) override {
-    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f),
-                            ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    // Fixed width (scaled with the text), height follows the content.
-    const float width = 640.0f * scale_;
-    ImGui::SetNextWindowSizeConstraints(ImVec2(width, 0.0f), ImVec2(width, FLT_MAX));
-    MenuTheme theme(scale_, DarkMenuTheme());
-    if (ImGui::Begin("Backbreaker: Vengeance  -  Options (F1)##bbopts", nullptr,
-                     ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize)) {
-      ImGui::SetWindowFontScale(scale_);
-      ImGui::TextDisabled("Window redraw: %.0f Hz   (the game's own frame rate is in the F3 overlay)", io.Framerate);
-      DrawDisplay();
-      DrawFrameRate();
-      DrawGraphics();
-      DrawAudio();
-      DrawOverlaySection();
-      DrawFooter();
+    std::string err;
+    if (config_.ReloadIfChanged(err) && !err.empty()) pages_.SetError(err);  // the launcher changed it
+    g_ui.font = PortMenuFont();
+    g_ui.s = std::clamp(std::min(io.DisplaySize.x / 1570.0f, io.DisplaySize.y / 864.0f), 0.6f, 3.0f);
+    g_ui.mouse_moved = io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f;
+    g_ui.nav = NavInput{};
+    if (pages_.Capturing()) {
+      Capture(io);
+    } else if (!io.WantTextInput) {
+      ReadKeys();
+      ReadPads();
+    }
+    ImGui::SetNextWindowPos(ImVec2(0, 0));
+    ImGui::SetNextWindowSize(io.DisplaySize);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_Text, theme::kText);
+    ImGui::PushFont(g_ui.font, std::round(g_ui.s * fsize::kBody));
+    bool close = false;
+    if (ImGui::Begin("##bbportmenu", nullptr,
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                         ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBringToFrontOnFocus)) {
+      ImGui::GetWindowDrawList()->AddRectFilledMultiColor(
+          ImVec2(0, 0), io.DisplaySize, IM_COL32(16, 30, 58, 238), IM_COL32(10, 20, 40, 238),
+          IM_COL32(5, 10, 22, 238), IM_COL32(8, 16, 32, 238));
+      close = pages_.Draw("Backbreaker: Vengeance  -  Settings (F1)");
     }
     ImGui::End();
+    ImGui::PopFont();
+    ImGui::PopStyleColor(2);
+    ImGui::PopStyleVar(2);
+    if (close) ui_.ShowOverlay("options", false);
     return true;
   }
 
+  // ---- SettingsHost ----
+  bool InGame() const override { return true; }
+  GameConfig& Config() override { return config_; }
+  uint64_t Ticks() const override { return SDL_GetTicks(); }
+
+  void OnSaved(const std::vector<std::string>& changed) override {
+    for (const std::string& name : changed) {
+      auto found = REX_SETTINGS().Find(name);
+      if (!found) continue;
+      rex::SettingBase& setting = **found;
+      const std::string value = config_.Get(name);
+      if (setting.IsFrozen()) {  // init-only: read once at start
+        restart_needed_ = true;
+        continue;
+      }
+      std::string error;
+      SetSetting(name.c_str(), value, error);
+      if (!error.empty()) pages_.SetError(error);
+      if (setting.GetConstraints().mode == rex::SettingMode::kRequiresRestart) restart_needed_ = true;
+      if (name == "backbreaker.perf_overlay") ui_.ShowOverlay("perf", value != "off");
+      // The button prompt pack (keyboard set) is built from the key bindings when the game starts.
+      if (name.rfind("hid.keybind_", 0) == 0 && GetSetting("backbreaker.button_prompts") == "keyboard")
+        restart_needed_ = true;
+    }
+  }
+  bool RestartPending() override { return restart_needed_ || !REX_SETTINGS().GetRestartPending().empty(); }
+
+  std::vector<Option> Monitors() override {
+    std::vector<Option> out;
+    for (const rex::ui::Monitor& d : ui_.GetDisplays()) {
+      char label[128];
+      std::snprintf(label, sizeof(label), "%d: %ux%u @ %.0f Hz", d.index, d.width, d.height,
+                    static_cast<double>(d.refresh_rate));
+      out.push_back({std::to_string(d.index), label});
+    }
+    return out;
+  }
+  std::vector<std::string> VideoDevices() override { return ListVulkanDevices(); }
+  bool AfmfInstalled() override { return ::AfmfInstalled(); }
+  bool GameRunning() override { return true; }
+  void CloseGame() override { rex::app::RequestShutdown(0); }
+  void RestartGame() override { ::RestartGame(); }
+  void OpenFolder(const std::filesystem::path& folder) override { ::OpenFolder(folder); }
+  std::filesystem::path UserDir() override { return REX_PATHS().user_root.Get(); }
+  std::filesystem::path LogsDir() override {
+    std::error_code ec;
+    return std::filesystem::exists(paths_.logs_dir, ec) ? paths_.logs_dir : DataRoot() / "logs";
+  }
+  std::filesystem::path GameDir() override { return GetSetting("title.game_root"); }
+  std::filesystem::path LauncherSettingsFile() override { return paths_.launcher_settings; }
+
+  bool LoadAchievements(std::vector<AchievementInfo>& out, std::string& error) override {
+    rex::kernel::TitleRuntime* runtime = REX_RUNTIME();
+    if (!runtime) {
+      error = "The achievement list is not available yet.";
+      return false;
+    }
+    rex::xam::IAchievementManager& manager = runtime->GetAchievementManager();
+    for (const rex::Achievement& a : manager.ListAchievements()) {
+      AchievementInfo info;
+      info.id = a.id;
+      info.label = a.label;
+      info.description = a.description;
+      info.unachieved = a.unachieved_description;
+      info.gamerscore = static_cast<int>(a.gamerscore);
+      info.image_id = a.image_id;
+      info.unlocked = manager.IsUnlocked(a.id);
+      if (info.unlocked) info.unlocked_when = FormatFiletime(manager.GetUnlockTime(a.id).value_or(0));
+      out.push_back(std::move(info));
+    }
+    if (out.empty()) error = "This game reports no achievements.";
+    return !out.empty();
+  }
+
+  ImTextureRef Icon(const AchievementInfo& a) override {
+    auto it = icons_.find(a.image_id);
+    if (it == icons_.end()) it = icons_.emplace(a.image_id, LoadIcon(a.image_id)).first;
+    return it->second ? it->second->GetTexRef() : ImTextureRef();
+  }
+
+  bool HasController() override { return SDL_HasGamepad(); }
+
  private:
-  void DrawDisplay() {
-    ImGui::SeparatorText("Display");
-    const std::vector<rex::ui::Monitor> displays = ui_.GetDisplays();
-    const int current = std::atoi(GetSetting("ui.monitor").c_str());
-    std::string preview = "Display " + std::to_string(current);
-    auto describe = [](const rex::ui::Monitor& d) {
-      char text[256];
-      std::snprintf(text, sizeof(text), "%d: %s   %ux%u @ %.0f Hz", d.index, d.name.c_str(), d.width,
-                    d.height, static_cast<double>(d.refresh_rate));
-      return std::string(text);
-    };
-    for (const rex::ui::Monitor& d : displays) {
-      if (d.index == current) {
-        preview = describe(d);
-      }
-    }
-    if (ImGui::BeginCombo("Monitor", preview.c_str())) {
-      for (const rex::ui::Monitor& d : displays) {
-        const std::string label = describe(d);
-        if (ImGui::Selectable(label.c_str(), d.index == current)) {
-          SetSetting("ui.monitor", std::to_string(d.index), error_);
-        }
-      }
-      ImGui::EndCombo();
-    }
-    bool fullscreen = GetSetting("ui.fullscreen") == "true";
-    if (ImGui::Checkbox("Fullscreen", &fullscreen)) {
-      SetSetting("ui.fullscreen", fullscreen ? "true" : "false", error_);
-    }
-    ImGui::TextDisabled("Without a saved choice the window can open on the screen your mouse is on.");
+  std::unique_ptr<ImTextureData> LoadIcon(uint32_t image_id) {
+    rex::kernel::TitleRuntime* runtime = REX_RUNTIME();
+    if (!runtime || !image_id) return nullptr;
+    if (!xdbf_) xdbf_ = runtime->GetTitleXDBF();
+    if (!xdbf_) return nullptr;
+    const rex::filesystem::XDBFBlock block = xdbf_->GetEntry(rex::filesystem::XDBFSection::kImage, image_id);
+    if (!block) return nullptr;
+    SDL_Surface* png = SDL_LoadPNG_IO(SDL_IOFromConstMem(block.buffer, block.size), true);
+    if (!png) return nullptr;
+    SDL_Surface* rgba = SDL_ConvertSurface(png, SDL_PIXELFORMAT_RGBA32);
+    SDL_DestroySurface(png);
+    if (!rgba) return nullptr;
+    auto texture = std::make_unique<ImTextureData>();
+    texture->Create(ImTextureFormat_RGBA32, rgba->w, rgba->h);
+    for (int y = 0; y < rgba->h; ++y)
+      std::memcpy(texture->GetPixelsAt(0, y), static_cast<const uint8_t*>(rgba->pixels) + y * rgba->pitch,
+                  static_cast<size_t>(rgba->w) * 4);
+    texture->UseColors = true;
+    SDL_DestroySurface(rgba);
+    ImGui::RegisterUserTexture(texture.get());
+    return texture;
   }
 
-  void DrawFrameRate() {
-    ImGui::SeparatorText("Frame rate");
-    const bool vsync = GetSetting("gpu.vsync") == "true";
-    const int vblank = std::atoi(GetSetting("gpu.vblank_rate").c_str());
-    // The game presents every 2 vblanks, so the frame rate is half the vblank rate.
-    const int fps = vsync ? vblank / 2 : 0;
-    static const int kPresets[] = {30, 60, 90, 120, 144};
-    for (int preset : kPresets) {
-      const std::string label = std::to_string(preset) + " fps";
-      if (ImGui::RadioButton(label.c_str(), vsync && fps == preset)) {
-        SetSetting("gpu.vsync", "true", error_);
-        if (error_.empty()) {
-          SetSetting("gpu.vblank_rate", std::to_string(preset * 2), error_);
-        }
-      }
-      ImGui::SameLine();
-    }
-    if (ImGui::RadioButton("Unlimited", !vsync)) {
-      SetSetting("gpu.vsync", "false", error_);
-    }
-    bool framegen = GetSetting("backbreaker.frame_generation") == "true";
-    if (AfmfInstalled()) {
-      if (ImGui::Checkbox("Frame generation (AFMF, 2x, restart)", &framegen)) {
-        SetSetting("backbreaker.frame_generation", framegen ? "true" : "false", error_);
-      }
-      if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip(
-            "Adds a generated frame between every two real ones (afmf-linux). Use it with 30 fps: the\n"
-            "players then move smoothly at 60. At higher rates the game repeats poses, so it helps less.\n"
-            "Adds a little input lag and may smear the HUD. Applied after a restart.");
-      }
-    } else {
-      ImGui::TextDisabled("Frame generation: afmf-linux is not installed");
-    }
-    if (!vsync || fps > 30) {
-      ImGui::TextColored(ImVec4(0.94f, 0.75f, 0.31f, 1.0f),
-                         "Warning: above 30 fps the players shake / step (they animate at 30 per second).");
-    }
-    ImGui::TextWrapped(
-        "30 fps is the default and recommended. For a smoother picture keep 30 and turn on frame "
-        "generation (shown at 60). Rates that do not divide your monitor's refresh need variable "
-        "refresh (VRR) to look even. Unlimited turns vsync off and can break texture streaming and "
-        "intro videos.");
+  // Keyboard navigation (the same keys as the launcher).
+  void ReadKeys() {
+    NavInput& nav = g_ui.nav;
+    nav.up = ImGui::IsKeyPressed(ImGuiKey_UpArrow);
+    nav.down = ImGui::IsKeyPressed(ImGuiKey_DownArrow);
+    nav.left = ImGui::IsKeyPressed(ImGuiKey_LeftArrow);
+    nav.right = ImGui::IsKeyPressed(ImGuiKey_RightArrow);
+    nav.accept = ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) ||
+                 ImGui::IsKeyPressed(ImGuiKey_Space, false);
+    nav.back = ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_Backspace, false);
+    nav.tab_prev = ImGui::IsKeyPressed(ImGuiKey_Q, false);
+    nav.tab_next = ImGui::IsKeyPressed(ImGuiKey_E, false);
   }
 
-  void DrawGraphics() {
-    ImGui::SeparatorText("Image quality");
-
-    // Anisotropic filtering: -1 game, 0 off, 1..5 = 1x..16x.
-    static const char* kAfLabels[] = {"Game default", "Off", "1x", "2x", "4x", "8x", "16x"};
-    int af = std::atoi(GetSetting("gpu.anisotropic_override").c_str());
-    int af_index = af + 1;
-    if (af_index < 0 || af_index > 6) {
-      af_index = 0;
+  // Controller navigation: d-pad or left stick move (held directions repeat), A select, B back,
+  // LB/RB tabs. Read from SDL directly; the game does not see the pads while the menu is open.
+  void ReadPads() {
+    bool buttons[6] = {};  // a, b, lb, rb
+    int dir = 0;           // 1 up, 2 down, 3 left, 4 right
+    int count = 0;
+    SDL_JoystickID* ids = SDL_GetGamepads(&count);
+    for (int i = 0; i < count; ++i) {
+      SDL_Gamepad* pad = SDL_GetGamepadFromID(ids[i]);
+      if (!pad) continue;
+      buttons[0] |= SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_SOUTH);
+      buttons[1] |= SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_EAST);
+      buttons[2] |= SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
+      buttons[3] |= SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
+      const float x = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX) / 32767.0f;
+      const float y = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY) / 32767.0f;
+      if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_UP)) dir = 1;
+      else if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_DOWN)) dir = 2;
+      else if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT)) dir = 3;
+      else if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) dir = 4;
+      else if (std::fabs(x) >= 0.6f || std::fabs(y) >= 0.6f)
+        dir = std::fabs(y) >= std::fabs(x) ? (y < 0 ? 1 : 2) : (x < 0 ? 3 : 4);
     }
-    if (ImGui::Combo("Anisotropic filtering", &af_index, kAfLabels, 7)) {
-      SetSetting("gpu.anisotropic_override", std::to_string(af_index - 1), error_);
+    SDL_free(ids);
+    NavInput& nav = g_ui.nav;
+    bool* targets[4] = {&nav.accept, &nav.back, &nav.tab_prev, &nav.tab_next};
+    for (int i = 0; i < 4; ++i) {
+      if (buttons[i] && !pad_buttons_[i] && pads_ready_) *targets[i] = true;
+      pad_buttons_[i] = buttons[i];
     }
-
-    // Post-process antialiasing.
-    static const char* kAaValues[] = {"none", "fxaa", "fxaa_extreme"};
-    static const char* kAaLabels[] = {"Off", "FXAA", "FXAA (extreme)"};
-    const std::string aa = GetSetting("gpu.xenos.swap_post_effect");
-    int aa_index = 0;
-    for (int i = 0; i < 3; ++i) {
-      if (aa == kAaValues[i]) {
-        aa_index = i;
-      }
+    const uint64_t now = SDL_GetTicks();
+    bool emit = false;
+    if (dir != pad_dir_) {
+      pad_dir_ = dir;
+      emit = dir != 0 && pads_ready_;
+      pad_repeat_at_ = now + 380;
+    } else if (dir != 0 && now >= pad_repeat_at_) {
+      emit = true;
+      pad_repeat_at_ = now + 85;
     }
-    if (ImGui::Combo("Antialiasing", &aa_index, kAaLabels, 3)) {
-      SetSetting("gpu.xenos.swap_post_effect", kAaValues[aa_index], error_);
+    if (emit) {
+      nav.up |= dir == 1;
+      nav.down |= dir == 2;
+      nav.left |= dir == 3;
+      nav.right |= dir == 4;
     }
-
-    // Picture shape (applies at the next start) and field of view (applies at once).
-    static const char* kAspectValues[] = {"16:9", "21:9", "32:9"};
-    static const char* kAspectLabels[] = {"16:9 (original)", "21:9 ultrawide", "32:9 super ultrawide"};
-    const std::string aspect = GetSetting("backbreaker.aspect_ratio");
-    int aspect_index = -1;
-    for (int i = 0; i < 3; ++i) {
-      if (aspect == kAspectValues[i]) {
-        aspect_index = i;
-      }
-    }
-    const std::string aspect_preview = aspect_index >= 0 ? kAspectLabels[aspect_index] : aspect;
-    if (ImGui::BeginCombo("Aspect ratio (restart)", aspect_preview.c_str())) {
-      for (int i = 0; i < 3; ++i) {
-        if (ImGui::Selectable(kAspectLabels[i], i == aspect_index)) {
-          SetSetting("backbreaker.aspect_ratio", kAspectValues[i], error_);
-        }
-      }
-      ImGui::EndCombo();
-    }
-    float fov = static_cast<float>(std::atof(GetSetting("backbreaker.fov").c_str()));
-    if (fov < 0.75f || fov > 1.5f) {
-      fov = 1.0f;
-    }
-    if (ImGui::SliderFloat("Field of view", &fov, 0.75f, 1.5f, "%.2fx")) {
-      char text[16];
-      std::snprintf(text, sizeof(text), "%.2f", fov);
-      SetSetting("backbreaker.fov", text, error_);
-    }
-    bool smooth = GetSetting("backbreaker.camera_smoothing") == "true";
-    if (ImGui::Checkbox("Camera smoothing (experimental)", &smooth)) {
-      SetSetting("backbreaker.camera_smoothing", smooth ? "true" : "false", error_);
-    }
-    if (ImGui::IsItemHovered()) {
-      ImGui::SetTooltip("Smooths the 30 Hz gameplay camera above 30 fps.\nPlayers still move at 30 Hz, so they shake on screen.");
-    }
-
-    // Draw resolution scale (applies at the next start). The game renders at 1280x720; every step
-    // multiplies the pixel count (and the render-to-texture memory) by the square of the scale, and
-    // 4x (5120x2880) is too much for this game's texture cache: levels fail to load.
-    static const char* kScaleLabels[] = {"1x  (1280x720, original)", "2x  (2560x1440)",
-                                         "3x  (3840x2160, experimental)"};
-    int scale = std::atoi(GetSetting("gpu.resolution_scale_x").c_str());
-    int scale_index = scale - 1;
-    if (scale_index < 0 || scale_index > 2) {
-      scale_index = 0;
-    }
-    if (ImGui::Combo("Render resolution (restart)", &scale_index, kScaleLabels, 3)) {
-      const std::string value = std::to_string(scale_index + 1);
-      SetSetting("gpu.resolution_scale_x", value, error_);
-      if (error_.empty()) {
-        SetSetting("gpu.resolution_scale_y", value, error_);
-      }
-    }
-    if (scale > 3) {
-      ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f),
-                         "Current scale %dx is too high and will break level loading. Pick 1x or 2x.", scale);
-    }
-    for (const std::string& name : REX_SETTINGS().GetRestartPending()) {
-      ImGui::TextColored(ImVec4(0.94f, 0.75f, 0.31f, 1.0f), "Restart needed to apply: %s", name.c_str());
-    }
+    pads_ready_ = true;  // a button already held when the menu opened does not count
   }
 
-  void DrawAudio() {
-    ImGui::SeparatorText("Audio");
-    float gain = static_cast<float>(std::atof(GetSetting("apu.gain").c_str()));
-    if (ImGui::SliderFloat("Volume", &gain, 0.0f, 2.0f, "%.2f")) {
-      SetSetting("apu.gain", std::to_string(gain), error_);
+  // A key binding waits for a key, mouse button or wheel.
+  void Capture(ImGuiIO& io) {
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+      pages_.CancelCapture();
+      return;
     }
-    bool mute = GetSetting("apu.mute") == "true";
-    if (ImGui::Checkbox("Mute", &mute)) {
-      SetSetting("apu.mute", mute ? "true" : "false", error_);
-    }
-  }
-
-  void DrawOverlaySection() {
-    ImGui::SeparatorText("Button prompts");
-    {
-      static const char* kValues[] = {"original", "xbox", "playstation", "switch", "keyboard"};
-      static const char* kLabels[] = {"Original (Xbox 360)", "Xbox (modern)", "PlayStation", "Switch",
-                                      "Keyboard (your keys)"};
-      const std::string current = GetSetting("backbreaker.button_prompts");
-      int index = 0;
-      for (int i = 0; i < 5; ++i) if (current == kValues[i]) index = i;
-      if (ImGui::Combo("Prompts (restart)", &index, kLabels, 5)) {
-        SetSetting("backbreaker.button_prompts", kValues[index], error_);
+    std::string name;
+    for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END && name.empty(); ++k) {
+      const ImGuiKey key = static_cast<ImGuiKey>(k);
+      if (key == ImGuiKey_F1 || !ImGui::IsKeyPressed(key, false)) continue;
+      name = ImGuiKeyGameName(key);
+      if (name.empty()) {
+        if (key < ImGuiKey_ReservedForModCtrl) pages_.SetError("That key cannot be used by the game. Press another key, or Esc to cancel.");
+        continue;
       }
-      if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip(
-            "The button icons the game shows. Keyboard shows the keys you bound (launcher Keyboard page).\n"
-            "Built from the game's own images at the next start.");
+      if (name != "Shift" && name != "Control" && name != "Alt") {
+        if (io.KeyAlt) name = "Alt+" + name;
+        if (io.KeyCtrl) name = "Ctrl+" + name;
+        if (io.KeyShift) name = "Shift+" + name;
       }
     }
-    ImGui::SeparatorText("Overlay");
-    static const char* kPerfValues[] = {"off", "minimal", "detailed", "full"};
-    static const char* kPerfLabels[] = {"Off", "Minimal (fps)", "Detailed (fps, frame time)", "Full (graph and settings)"};
-    const std::string perf = GetSetting("backbreaker.perf_overlay");
-    int perf_index = 0;
-    for (int i = 0; i < 4; ++i) if (perf == kPerfValues[i]) perf_index = i;
-    if (ImGui::Combo("Performance overlay", &perf_index, kPerfLabels, 4)) {
-      SetSetting("backbreaker.perf_overlay", kPerfValues[perf_index], error_);
-      ui_.ShowOverlay("perf", perf_index != 0);
-    }
-    static const char* kThemeValues[] = {"navy", "dark"};
-    static const char* kThemeLabels[] = {"Navy (launcher)", "Dark (ImGui DarkStyle)"};
-    int theme_index = DarkMenuTheme() ? 1 : 0;
-    if (ImGui::Combo("Menu theme", &theme_index, kThemeLabels, 2)) {
-      SetSetting("backbreaker.menu_theme", kThemeValues[theme_index], error_);
-    }
+    static const char* kMouse[] = {"LMB", "RMB", "MMB", "Mouse4", "Mouse5"};
+    for (int b = 0; b < 5 && name.empty(); ++b)
+      if (ImGui::IsMouseClicked(b)) name = kMouse[b];
+    if (name.empty() && io.MouseWheel != 0.0f) name = io.MouseWheel > 0 ? "WheelUp" : "WheelDown";
+    if (!name.empty()) pages_.FinishCapture(name);
   }
 
-  void DrawFooter() {
-    ImGui::Separator();
-    const bool restart_pending = !REX_SETTINGS().GetRestartPending().empty();
-    if (ImGui::Button("Save as defaults")) {
-      Save();
-    }
-    ImGui::SameLine();
-    if (restart_pending) {
-      ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.30f, 0.50f, 0.85f, 1.0f));
-    }
-    if (ImGui::Button("Save & restart game")) {
-      // A restart-required setting only lives in memory; save first or the restart would drop it.
-      if (Save()) {
-        RestartGame();
-      }
-    }
-    if (restart_pending) {
-      ImGui::PopStyleColor();
-    }
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(120.0f * scale_);
-    ImGui::SliderFloat("Menu size", &scale_, 1.0f, 2.5f, "%.1fx");
-    ImGui::TextDisabled("F1 closes this menu.  F3 debug.  F4 all settings.");
-    if (!status_.empty()) {
-      ImGui::TextUnformatted(status_.c_str());
-    }
-    if (!error_.empty()) {
-      ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "%s", error_.c_str());
-    }
-  }
-
-  bool Save() {
-    auto saved = REX_SETTINGS().Save(REX_PATHS().config_file.Get());
-    if (saved) {
-      status_ = "Saved to " + REX_PATHS().config_file.Get().string();
-      error_.clear();
-      return true;
-    }
-    error_ = "Save failed: " + saved.error().GetDescription();
-    status_.clear();
-    return false;
-  }
-
-  float scale_ = 1.6f;
   rex::ui::IUISystem& ui_;
-  std::string error_;
-  std::string status_;
+  ProjectPaths paths_;
+  GameConfig config_;
+  SettingsPages pages_;
+  bool restart_needed_ = false;
+  std::unique_ptr<rex::filesystem::IXDBFTitleData> xdbf_;
+  std::map<uint32_t, std::unique_ptr<ImTextureData>> icons_;
+  bool pad_buttons_[4] = {};
+  bool pads_ready_ = false;
+  int pad_dir_ = 0;
+  uint64_t pad_repeat_at_ = 0;
 };
 
 // First-start shader screen. While the SDK builds the graphics pipelines from the shader cache
@@ -924,6 +996,8 @@ class BackbreakerApp : public rex::app::TitleApp {
     g_graphics = &GetGraphics();
     auto added = GetUI().AddOverlays(kOverlays);
     if (added) GetUI().ShowOverlay("shaders", true);
+    // Test hook: BB_F1_TAB=<tab>[:<row>] opens the F1 menu on that tab at start.
+    if (added && std::getenv("BB_F1_TAB")) GetUI().ShowOverlay("options", true);
     if (added && GetSetting("backbreaker.perf_overlay") != "off" && !GetSetting("backbreaker.perf_overlay").empty()) {
       GetUI().ShowOverlay("perf", true);
     }

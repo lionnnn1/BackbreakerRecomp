@@ -5,6 +5,7 @@
 
 #include <filesystem>
 #include <string>
+#include <vector>
 
 #include <toml++/toml.hpp>
 
@@ -31,6 +32,9 @@ class GameConfig {
   void SetBool(const std::string& name, bool value) { Set(name, value ? "true" : "false"); }
 
   const std::filesystem::path& file() const { return file_; }
+
+  // Every setting name this file knows (the ones the launcher and the F1 menu show).
+  static std::vector<std::string> KnownNames();
 
  private:
   std::filesystem::path file_;

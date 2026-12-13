@@ -37,6 +37,7 @@ add_executable(backbreaker-launcher
   src/achievements.cpp
   src/platform.cpp
   $<IF:$<PLATFORM_ID:Windows>,src/platform_win.cpp,src/platform_posix.cpp>
+  src/settings_pages.cpp
   src/widgets.cpp)
 target_include_directories(backbreaker-launcher PRIVATE
   src

@@ -36,3 +36,33 @@ endif ()
 
 rexglue_setup_target(backbreaker)
 target_link_libraries(backbreaker PRIVATE backbreaker_common)
+
+# F1 port menu: the launcher's settings pages (launcher/src), shared so both show the same tabs.
+get_filename_component(BB_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
+set(BB_LAUNCHER_SRC "${BB_ROOT}/launcher/src")
+set(BB_SDK_SRC "${BB_ROOT}/rexglue-sdk" CACHE PATH "ReXGlue SDK source tree (toml++ and Vulkan headers)")
+if (WIN32)
+  set(BB_PLATFORM_SRC ${BB_LAUNCHER_SRC}/platform_win.cpp)
+else ()
+  set(BB_PLATFORM_SRC ${BB_LAUNCHER_SRC}/platform_posix.cpp)
+endif ()
+target_sources(backbreaker PRIVATE
+  ${BB_LAUNCHER_SRC}/settings_pages.cpp
+  ${BB_LAUNCHER_SRC}/widgets.cpp
+  ${BB_LAUNCHER_SRC}/game_config.cpp
+  ${BB_LAUNCHER_SRC}/platform.cpp
+  ${BB_LAUNCHER_SRC}/child_process.cpp
+  ${BB_PLATFORM_SRC})
+target_include_directories(backbreaker PRIVATE
+  ${BB_LAUNCHER_SRC}
+  ${BB_SDK_SRC}/thirdparty/tomlplusplus/include
+  ${BB_SDK_SRC}/thirdparty/Vulkan-Headers/include)
+target_compile_definitions(backbreaker PRIVATE BB_DEFAULT_ROOT="${BB_ROOT}")
+# The SDK's own SDL3 (already shipped next to the game): pads, PNG icons, ticks for the menu.
+if (TARGET SDL3::SDL3-shared)
+  target_link_libraries(backbreaker PRIVATE SDL3::SDL3-shared)
+endif ()
+if (WIN32)
+  target_link_libraries(backbreaker PRIVATE shell32 user32)
+  target_compile_definitions(backbreaker PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+endif ()

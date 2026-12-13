@@ -138,6 +138,12 @@ void Prune(toml::table& table) {
 
 }  // namespace
 
+std::vector<std::string> GameConfig::KnownNames() {
+  std::vector<std::string> names;
+  for (const Known& k : kKnown) names.push_back(k.name);
+  return names;
+}
+
 bool GameConfig::Load(std::string& error) {
   std::error_code ec;
   if (!std::filesystem::exists(file_, ec)) {

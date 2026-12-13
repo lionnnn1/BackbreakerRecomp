@@ -15,6 +15,7 @@ struct AchievementInfo {
   std::string unachieved;     // shown while locked
   int gamerscore = 0;
   std::filesystem::path icon; // PNG, may be missing
+  uint32_t image_id = 0;      // icon in the game's XDBF data (used in game)
   bool unlocked = false;
   std::string unlocked_when;  // local date and time, when unlocked
 };

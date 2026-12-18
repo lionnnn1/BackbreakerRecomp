@@ -1,5 +1,7 @@
 # Backbreaker: Vengeance Recompilation
 
+<a href="https://recomplauncher.com/game/backbreakerrecomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 An unofficial, fan-made native port of the Xbox 360 Arcade game *Backbreaker: Vengeance* (2010), made by static
 recompilation with the [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk). The game's PowerPC code is translated
 to C++ and built as a native program for Linux and Windows, with a launcher, an in-game settings menu
@@ -73,6 +75,9 @@ Where things are kept:
 | Settings (`backbreaker.toml`) | `~/.local/share/BackbreakerRecomp/` | `bin\` |
 | Saves, achievements | `~/.local/share/BackbreakerRecomp/user/` | `bin\user\` |
 | Logs (attach these when reporting a problem) | `~/.local/share/BackbreakerRecomp/logs/` | `logs\` |
+
+Installed through [RecompLauncher](https://recomplauncher.com), all of these are in the `recompdata` folder inside the
+game's folder instead.
 
 To build it yourself instead, see [Building](#building).
 

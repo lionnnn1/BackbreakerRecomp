@@ -88,11 +88,15 @@ void CloseVulkanLibrary(void* lib) { FreeLibrary(reinterpret_cast<HMODULE>(lib))
 
 bool IsGameRunning() { return !GamePids().empty(); }
 
-long LaunchGame(const ProjectPaths& paths, const std::vector<std::string>& extra_args, std::string& error) {
+namespace {
+
+// Starts the game; the caller closes the process handle. False with `error` set when it did not start.
+bool StartGame(const ProjectPaths& paths, const std::vector<std::string>& extra_args, PROCESS_INFORMATION& pi,
+               std::string& error) {
   std::error_code ec;
   if (!fs::exists(paths.game_binary, ec)) {
     error = "Missing " + paths.game_binary.string();
-    return -1;
+    return false;
   }
   fs::create_directories(paths.logs_dir, ec);
   std::vector<std::wstring> args = {paths.game_binary.wstring(), L"--title.game_root=" + paths.game_dir.wstring(),
@@ -104,15 +108,39 @@ long LaunchGame(const ProjectPaths& paths, const std::vector<std::string>& extra
   const std::wstring dir = paths.game_binary.parent_path().wstring();
   STARTUPINFOW si{};
   si.cb = sizeof(si);
-  PROCESS_INFORMATION pi{};
   if (!CreateProcessW(paths.game_binary.wstring().c_str(), cmd.data(), nullptr, nullptr, FALSE,
                       CREATE_NEW_PROCESS_GROUP, nullptr, dir.c_str(), &si, &pi)) {
     error = "Could not start the game (error " + std::to_string(GetLastError()) + ")";
-    return -1;
+    return false;
   }
   CloseHandle(pi.hThread);
+  return true;
+}
+
+}  // namespace
+
+long LaunchGame(const ProjectPaths& paths, const std::vector<std::string>& extra_args, std::string& error) {
+  PROCESS_INFORMATION pi{};
+  if (!StartGame(paths, extra_args, pi, error)) return -1;
   CloseHandle(pi.hProcess);
   return static_cast<long>(pi.dwProcessId);
+}
+
+int RunGame(const ProjectPaths& paths, const std::vector<std::string>& extra_args, std::string& error) {
+  // The game writes this file and quits when the player restarts it (RestartGame in its main.cpp).
+  const fs::path restart = paths.data_dir / ".restart";
+  SetEnvironmentVariableW(L"BB_RESTART_FILE", restart.wstring().c_str());
+  std::error_code ec;
+  fs::remove(restart, ec);
+  for (;;) {
+    PROCESS_INFORMATION pi{};
+    if (!StartGame(paths, extra_args, pi, error)) return 1;
+    DWORD code = 0;
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hProcess);
+    if (!fs::remove(restart, ec)) return static_cast<int>(code);
+  }
 }
 
 int CloseGame(bool force) {

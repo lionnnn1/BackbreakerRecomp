@@ -29,6 +29,7 @@ target_link_libraries(launcher_imgui PUBLIC SDL3::SDL3)
 
 add_executable(backbreaker-launcher
   src/main.cpp
+  src/headless.cpp
   src/game_config.cpp
   src/install.cpp
   src/sha1.cpp
@@ -53,6 +54,7 @@ endif ()
 target_compile_definitions(backbreaker-launcher PRIVATE BB_DEFAULT_ROOT="${BB_DEFAULT_ROOT}")
 target_link_libraries(backbreaker-launcher PRIVATE launcher_imgui SDL3::SDL3 ${CMAKE_DL_LIBS})
 if(WIN32)
+  target_sources(backbreaker-launcher PRIVATE src/utf8.manifest)
   # A windowed program (no console window), named for the package.
   set_target_properties(backbreaker-launcher PROPERTIES WIN32_EXECUTABLE ON OUTPUT_NAME BackbreakerLauncher)
   target_link_libraries(backbreaker-launcher PRIVATE shell32 user32)

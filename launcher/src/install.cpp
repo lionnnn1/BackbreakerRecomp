@@ -179,10 +179,11 @@ void Installer::SetStep(const std::string& step, double progress) {
   snapshot_.progress = progress;
 }
 
-bool Installer::Fail(const std::string& message) {
+bool Installer::Fail(const std::string& message, bool wrong_copy) {
   std::lock_guard lock(mutex_);
   snapshot_.state = InstallSnapshot::State::kFailed;
   snapshot_.detail = message;
+  snapshot_.wrong_copy = wrong_copy;
   snapshot_.progress = -1;
   return false;
 }
@@ -225,7 +226,7 @@ bool Installer::Unpack(const fs::path& source, const fs::path& work, int depth, 
       }
     }
     return Fail("No game files found in " + source.string() +
-                " (expected default.xex, an Xbox Live Arcade package, a disc image or an archive).");
+                " (expected default.xex, an Xbox Live Arcade package, a disc image or an archive).", true);
   }
   const uint64_t size = fs::file_size(source, ec);
   const fs::path dest = work / ("step" + std::to_string(depth));
@@ -279,13 +280,13 @@ bool Installer::Unpack(const fs::path& source, const fs::path& work, int depth, 
       }
       SetStep("Extracting game package " + source.filename().string(), 0);
       if (!RunTool({tool.string(), "vfs", "dump", source.string(), dest.string()}, dest, size)) return false;
-      if (!FindGameRoot(dest, out)) return Fail("The package held no default.xex.");
+      if (!FindGameRoot(dest, out)) return Fail("The package held no default.xex.", true);
       return true;
     }
     case Kind::kUnknown:
       break;
   }
-  return Fail("Not a recognised game file: " + source.filename().string());
+  return Fail("Not a recognised game file: " + source.filename().string(), true);
 }
 
 void Installer::Run(fs::path source) {
@@ -305,7 +306,7 @@ void Installer::Run(fs::path source) {
   if (ok) {
     SetStep("Checking the files");
     const std::string problem = CheckGameFolder(files);
-    if (!problem.empty()) ok = Fail(problem);
+    if (!problem.empty()) ok = Fail(problem, true);
   }
   if (ok) {
     SetStep("Installing into " + game_dir_.string());

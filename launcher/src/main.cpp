@@ -24,6 +24,7 @@
 #include <imgui_impl_sdl3.h>
 #include <imgui_impl_sdlrenderer3.h>
 
+#include "headless.h"
 #include "game_config.h"
 #include "install.h"
 #include "prepare.h"
@@ -873,7 +874,11 @@ ImFont* LoadFont() {
 
 }  // namespace
 
-int main(int, char**) {
+int main(int argc, char** argv) {
+  // With a data folder of its own, nothing is written next to the programs: the extractor's log goes there too.
+  if (const ProjectPaths paths = FindProjectPaths(); paths.data_dir != paths.root)
+    SDL_setenv_unsafe("REX_APP_LOG_ROOT", paths.logs_dir.string().c_str(), 0);
+  if (const std::optional<int> code = RunHeadless(argc, argv)) return *code;
   SDL_SetHint(SDL_HINT_APP_ID, "backbreaker-launcher");
   SDL_SetHint(SDL_HINT_APP_NAME, "Backbreaker Launcher");
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {

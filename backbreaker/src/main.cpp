@@ -106,6 +106,13 @@ std::string ShQuote(const std::string& text) {
 // even if the graphics driver aborts during teardown) and then runs the same program with the same
 // arguments, then asks this process to shut down normally.
 void RestartGame() {
+  // Started by a program that waits for the game (the launcher's --play): that one starts it again.
+  if (const char* flag = std::getenv("BB_RESTART_FILE"); flag && *flag) {
+    if (std::ofstream(flag) << "restart\n") {
+      rex::app::RequestShutdown(0);
+      return;
+    }
+  }
 #ifdef _WIN32
   rex::app::RequestRestart();  // the SDK's own restart
 }

@@ -29,7 +29,7 @@ add_library(backbreaker_common OBJECT ${BACKBREAKER_HOST_SOURCES})
 rexglue_setup_host_library(backbreaker_common)
 
 if (WIN32)
-  add_executable(backbreaker WIN32 src/main.cpp)
+  add_executable(backbreaker WIN32 src/main.cpp ../launcher/src/utf8.manifest)
 else ()
   add_executable(backbreaker src/main.cpp)
 endif ()

@@ -9,6 +9,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <cerrno>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -111,6 +112,18 @@ long LaunchGame(const ProjectPaths& paths, const std::vector<std::string>& extra
   std::vector<std::string> args = {"/bin/sh", paths.run_script.string()};
   args.insert(args.end(), extra_args.begin(), extra_args.end());
   return SpawnDetached(args, error);
+}
+
+int RunGame(const ProjectPaths& paths, const std::vector<std::string>& extra_args, std::string& error) {
+  setenv("BB_WAIT", "1", 1);  // the script stays with the game and passes on its exit code
+  std::vector<std::string> args = {"/bin/sh", paths.run_script.string()};
+  args.insert(args.end(), extra_args.begin(), extra_args.end());
+  std::vector<char*> argv;
+  for (std::string& a : args) argv.push_back(a.data());
+  argv.push_back(nullptr);
+  execv(argv[0], argv.data());
+  error = "Could not start " + paths.run_script.string() + ": " + std::strerror(errno);
+  return 1;
 }
 
 int CloseGame(bool force) {

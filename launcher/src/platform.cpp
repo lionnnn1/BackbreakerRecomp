@@ -48,7 +48,9 @@ ProjectPaths FindProjectPaths() {
   p.rexglue_tool = p.packaged ? root / "bin" / kRexglueExe : p.sdk_prefix / "bin" / kRexglueExe;
   p.data_dir = root;
   p.cache_dir = root / "launcher/cache";
-  if (const char* data = std::getenv("BB_DATA_DIR"); data && *data) {
+  const char* data = std::getenv("RECOMPLAUNCHER_DATA");
+  if (!data || !*data) data = std::getenv("BB_DATA_DIR");
+  if (data && *data) {
     p.data_dir = data;
     fs::create_directories(p.data_dir, ec);
     p.game_dir = p.data_dir / "game";
@@ -57,6 +59,10 @@ ProjectPaths FindProjectPaths() {
     p.config_file = p.data_dir / "backbreaker.toml";
     p.user_dir = p.data_dir / "user";
     p.cache_dir = p.data_dir / "cache";
+    // The package's own default settings (Windows: the Vulkan driver) are the start of new ones.
+    const fs::path defaults = game_build / "backbreaker.toml";
+    if (p.packaged && !fs::exists(p.config_file, ec) && fs::exists(defaults, ec))
+      fs::copy_file(defaults, p.config_file, ec);
   }
   // Test hook: install into another folder.
   if (const char* dir = std::getenv("BB_LAUNCHER_GAME_DIR")) p.game_dir = dir;

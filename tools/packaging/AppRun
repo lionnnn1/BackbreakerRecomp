@@ -1,7 +1,8 @@
 #!/bin/sh
 # AppImage entry point: opens the launcher. Everything the game writes (installed game files,
-# settings, saves, logs) goes to ~/.local/share/BackbreakerRecomp (or $BB_DATA_DIR).
+# settings, saves, logs) goes to ~/.local/share/BackbreakerRecomp, or $BB_DATA_DIR, or the folder
+# RecompLauncher keeps for the game ($RECOMPLAUNCHER_DATA).
 HERE="$(dirname "$(readlink -f "$0")")"
-export BB_DATA_DIR="${BB_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/BackbreakerRecomp}"
+export BB_DATA_DIR="${RECOMPLAUNCHER_DATA:-${BB_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/BackbreakerRecomp}}"
 mkdir -p "$BB_DATA_DIR"
 exec "$HERE/launcher/backbreaker-launcher" "$@"

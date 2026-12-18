@@ -18,7 +18,8 @@ struct ProjectPaths {
   std::filesystem::path rexglue_tool;  // `rexglue` (vfs dump, init achievements)
   bool packaged = false;               // portable package layout (bin/, launcher/, tools/)
   // Writable folder for the game files, settings, saves, logs and caches. The root, unless
-  // BB_DATA_DIR is set (the AppImage sets it: its own files are read-only).
+  // RECOMPLAUNCHER_DATA (set by RecompLauncher) or BB_DATA_DIR is set (the AppImage sets it: its own
+  // files are read-only).
   std::filesystem::path data_dir;
   std::filesystem::path cache_dir;     // launcher caches (achievement list): root/launcher/cache or data_dir/cache
   // Building the game from the user's own default.xex ("Prepare game"):
@@ -37,6 +38,10 @@ bool IsGameRunning();
 // Windows. The game runs on its own and inherits no open files from the launcher. Returns the process
 // id or -1.
 long LaunchGame(const ProjectPaths& paths, const std::vector<std::string>& extra_args, std::string& error);
+
+// Starts the game and waits until it is closed (starting it again when it asks for a restart). Returns its
+// exit code. On Linux run_backbreaker.sh takes this process's place, so it only returns on an error.
+int RunGame(const ProjectPaths& paths, const std::vector<std::string>& extra_args, std::string& error);
 
 // Asks every running game process to quit (SIGTERM / its window closed), or kills it when force is set.
 // Returns how many processes were signalled.

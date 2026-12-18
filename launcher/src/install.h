@@ -17,6 +17,7 @@ struct InstallSnapshot {
   std::string step;     // what is happening now
   std::string detail;   // result text or the error
   double progress = -1; // 0..1, or < 0 when unknown
+  bool wrong_copy = false;  // failed because the chosen file or folder is not the right game
 };
 
 class Installer {
@@ -35,7 +36,7 @@ class Installer {
  private:
   void Run(std::filesystem::path source);
   void SetStep(const std::string& step, double progress = -1);
-  bool Fail(const std::string& message);
+  bool Fail(const std::string& message, bool wrong_copy = false);
   // Turns `source` into a folder of game files under `work` (extracting as needed). Returns the folder.
   bool Unpack(const std::filesystem::path& source, const std::filesystem::path& work, int depth,
               std::filesystem::path& out);

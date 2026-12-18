@@ -1,0 +1,184 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Backbreaker: Vengeance Recompilation",
+  "repo": "lionnnn1/BackbreakerRecomp",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your Backbreaker: Vengeance Xbox Live Arcade package (title ID 58410B39)",
+      "help": "The file inside 58410B39/000D0000 from your own Xbox 360, or a folder of its extracted files (with default.xex). The original version, without a title update.",
+      "formats": [{ "type": "file" }, { "type": "folder" }],
+      "check": { "ids": ["58410B39"] }
+    }
+  ],
+  "prepare": {
+    "program": ["BackbreakerLauncher.exe", "BackbreakerRecomp-x86_64.AppImage"],
+    "args": ["--prepare", "--game={input:game}"],
+    "label": "Game files from your package",
+    "done": ["{data}/game/default.xex"],
+    "keeps_copy": true
+  },
+  "start": {
+    "program": ["BackbreakerLauncher.exe", "BackbreakerRecomp-x86_64.AppImage"],
+    "args": ["--play"]
+  },
+  "config": [
+    { "id": "main", "format": "toml", "file": [{ "path": "{data}/backbreaker.toml" }], "new": { "gpu/driver": "'vulkan'" } }
+  ],
+  "settings": [
+    {
+      "id": "mode", "label": "Display Mode", "group": "Display",
+      "choices": [
+        { "label": "Windowed", "set": { "ui/fullscreen": "false", "ui/fullscreen_exclusive": "false" } },
+        { "label": "Fullscreen", "set": { "ui/fullscreen": "true", "ui/fullscreen_exclusive": "false" } },
+        { "label": "Exclusive", "set": { "ui/fullscreen": "true", "ui/fullscreen_exclusive": "true" } }
+      ],
+      "defaults": { "ui/fullscreen": "true", "ui/fullscreen_exclusive": "false" }
+    },
+    {
+      "id": "window_size", "label": "Window Size", "group": "Display",
+      "choices": [
+        { "label": "Default", "set": { "ui/window_width": "0", "ui/window_height": "0" } },
+        { "label": "1280 x 720", "set": { "ui/window_width": "1280", "ui/window_height": "720" } },
+        { "label": "1600 x 900", "set": { "ui/window_width": "1600", "ui/window_height": "900" } },
+        { "label": "1920 x 1080", "set": { "ui/window_width": "1920", "ui/window_height": "1080" } },
+        { "label": "2560 x 1440", "set": { "ui/window_width": "2560", "ui/window_height": "1440" } },
+        { "label": "3440 x 1440", "set": { "ui/window_width": "3440", "ui/window_height": "1440" } },
+        { "label": "3840 x 2160", "set": { "ui/window_width": "3840", "ui/window_height": "2160" } }
+      ],
+      "defaults": { "ui/window_width": "0", "ui/window_height": "0", "ui/fullscreen": "true" },
+      "when": { "ui/fullscreen": "false" }
+    },
+    {
+      "id": "aspect", "label": "Aspect Ratio", "group": "Display",
+      "help": "Wider shapes show more of the field. Menus and the scoreboard stay in the middle.",
+      "choices": [
+        { "label": "16:9", "set": { "backbreaker/aspect_ratio": "'16:9'" } },
+        { "label": "21:9", "set": { "backbreaker/aspect_ratio": "'21:9'" } },
+        { "label": "32:9", "set": { "backbreaker/aspect_ratio": "'32:9'" } }
+      ],
+      "defaults": { "backbreaker/aspect_ratio": "'16:9'" }
+    },
+    {
+      "id": "resolution", "label": "Render Resolution", "group": "Graphics",
+      "help": "What the game draws at. 720p is the console's own. 4K needs a fast graphics card.",
+      "choices": [
+        { "label": "720p", "set": { "gpu/resolution_scale_x": "1", "gpu/resolution_scale_y": "1" } },
+        { "label": "1440p", "set": { "gpu/resolution_scale_x": "2", "gpu/resolution_scale_y": "2" } },
+        { "label": "4K", "set": { "gpu/resolution_scale_x": "3", "gpu/resolution_scale_y": "3" } }
+      ],
+      "defaults": { "gpu/resolution_scale_x": "1", "gpu/resolution_scale_y": "1" }
+    },
+    {
+      "id": "frame_rate", "label": "Frame Rate", "group": "Graphics",
+      "help": "30 is the console's own. Above it the picture is smoother, but players still move 30 times a second, so they look less steady.",
+      "choices": [
+        { "label": "30", "set": { "gpu/vsync": "true", "gpu/vblank_rate": "60.0" } },
+        { "label": "60", "set": { "gpu/vsync": "true", "gpu/vblank_rate": "120.0" } },
+        { "label": "90", "set": { "gpu/vsync": "true", "gpu/vblank_rate": "180.0" } },
+        { "label": "120", "set": { "gpu/vsync": "true", "gpu/vblank_rate": "240.0" } },
+        { "label": "144", "set": { "gpu/vsync": "true", "gpu/vblank_rate": "288.0" } }
+      ],
+      "defaults": { "gpu/vsync": "true", "gpu/vblank_rate": "60.0" }
+    },
+    {
+      "id": "anti_aliasing", "label": "Anti-Aliasing", "group": "Graphics",
+      "help": "Smooths jagged edges. FXAA is light, FXAA Extreme smooths more.",
+      "choices": [
+        { "label": "Off", "set": { "gpu.xenos/swap_post_effect": "'none'" } },
+        { "label": "FXAA", "set": { "gpu.xenos/swap_post_effect": "'fxaa'" } },
+        { "label": "FXAA Extreme", "set": { "gpu.xenos/swap_post_effect": "'fxaa_extreme'" } }
+      ],
+      "defaults": { "gpu.xenos/swap_post_effect": "'none'" }
+    },
+    {
+      "id": "filtering", "label": "Texture Filtering", "group": "Graphics",
+      "help": "Keeps the field sharp at shallow angles.",
+      "choices": [
+        { "label": "Game's own", "set": { "gpu/anisotropic_override": "-1" } },
+        { "label": "4x", "set": { "gpu/anisotropic_override": "3" } },
+        { "label": "8x", "set": { "gpu/anisotropic_override": "4" } },
+        { "label": "16x", "set": { "gpu/anisotropic_override": "5" } }
+      ],
+      "defaults": { "gpu/anisotropic_override": "-1" }
+    },
+    {
+      "id": "fov", "label": "Field of View", "group": "Graphics",
+      "help": "1 is the console's own. Higher shows more around you.",
+      "slider": { "key": "backbreaker/fov", "min": 0.75, "max": 1.5, "step": 0.05, "format": "%.2f" },
+      "defaults": { "backbreaker/fov": "1.0" }
+    },
+    {
+      "id": "fps_counter", "label": "Show FPS", "group": "Graphics",
+      "choices": [
+        { "label": "Off", "set": { "backbreaker/perf_overlay": "'off'" } },
+        { "label": "Minimal", "set": { "backbreaker/perf_overlay": "'minimal'" } },
+        { "label": "Detailed", "set": { "backbreaker/perf_overlay": "'detailed'" } },
+        { "label": "Full", "set": { "backbreaker/perf_overlay": "'full'" } }
+      ],
+      "defaults": { "backbreaker/perf_overlay": "'off'" }
+    },
+    {
+      "id": "prompts", "label": "Button Icons", "group": "Controls",
+      "help": "The icons the game shows for its buttons. Keyboard shows your own keys.",
+      "choices": [
+        { "label": "Original", "set": { "backbreaker/button_prompts": "'original'" } },
+        { "label": "Xbox", "set": { "backbreaker/button_prompts": "'xbox'" } },
+        { "label": "PlayStation", "set": { "backbreaker/button_prompts": "'playstation'" } },
+        { "label": "Switch", "set": { "backbreaker/button_prompts": "'switch'" } },
+        { "label": "Keyboard", "set": { "backbreaker/button_prompts": "'keyboard'" } }
+      ],
+      "defaults": { "backbreaker/button_prompts": "'original'" }
+    },
+    {
+      "id": "keyboard", "label": "Keyboard and Mouse", "group": "Controls",
+      "help": "Play with the keyboard and mouse. Change the keys in the game: Help & Options, PC Settings.",
+      "choices": [
+        { "label": "Off", "set": { "hid/mnk_mode": "false" } },
+        { "label": "On", "set": { "hid/mnk_mode": "true" } }
+      ],
+      "defaults": { "hid/mnk_mode": "false" }
+    },
+    {
+      "id": "vibration", "label": "Vibration", "group": "Controls",
+      "choices": [
+        { "label": "Off", "set": { "hid/vibration": "false" } },
+        { "label": "On", "set": { "hid/vibration": "true" } }
+      ],
+      "defaults": { "hid/vibration": "true" }
+    },
+    {
+      "id": "volume", "label": "Volume", "group": "Game",
+      "help": "1 is the game's own volume.",
+      "slider": { "key": "apu/gain", "min": 0, "max": 2, "step": 0.1, "format": "%.1f" },
+      "defaults": { "apu/gain": "1.0" }
+    },
+    {
+      "id": "language", "label": "Language", "group": "Game",
+      "choices": [
+        { "label": "English", "set": { "kernel/user_language": "1" } },
+        { "label": "Español", "set": { "kernel/user_language": "5" } },
+        { "label": "Français", "set": { "kernel/user_language": "4" } },
+        { "label": "Deutsch", "set": { "kernel/user_language": "3" } },
+        { "label": "Italiano", "set": { "kernel/user_language": "6" } }
+      ],
+      "defaults": { "kernel/user_language": "1" }
+    }
+  ],
+  "saves": ["{data}/user/B13EBABEBABEBABE", "{data}/user/achievements"],
+  "folders": {
+    "game": [{ "path": "{data}/game" }],
+    "logs": [{ "path": "{data}/logs" }],
+    "user": [{ "path": "{data}/user" }]
+  },
+  "actions": [
+    { "id": "logs", "label": "Open Logs Folder", "help": "Send these files when you report a problem.", "open": "logs" },
+    { "id": "shaders", "label": "Clear Shader Cache", "help": "Only helps when graphics look wrong after an update.", "clear": "user/cache/shaders" }
+  ],
+  "exit_codes": { "3": "The game files are missing. Set the game up again with your copy." },
+  "system": {
+    "windows": { "version": "10", "graphics": { "vulkan": "1.3" } },
+    "linux": { "glibc": "2.38", "graphics": { "vulkan": "1.3" } }
+  }
+}

@@ -63,6 +63,9 @@ cat > "$PKG/bin/backbreaker.toml" <<'EOF'
 driver = "vulkan"
 EOF
 
+# For RecompLauncher (recomplauncher.com): how it sets the game up, starts it and shows its settings.
+cp "$ROOT/recomplauncher.json" "$PKG/"
+
 cat > "$PKG/README.txt" <<'EOF'
 Backbreaker: Vengeance Recompilation - Windows x64
 ==================================================

@@ -53,6 +53,9 @@ if [ "$SEED" = 1 ] && ls "$CACHE"/58410B39.* >/dev/null 2>&1; then
   cp "$CACHE"/58410B39.* "$PKG/bin/shader_seed/"
 fi
 
+# For RecompLauncher (recomplauncher.com): how it sets the game up, starts it and shows its settings.
+cp "$ROOT/recomplauncher.json" "$PKG/"
+
 # Start scripts.
 cp "$ROOT/tools/packaging/run_backbreaker.sh" "$PKG/run_backbreaker.sh"
 cat > "$PKG/Backbreaker Launcher.sh" <<'EOF'

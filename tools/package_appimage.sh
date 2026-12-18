@@ -30,6 +30,8 @@ cp "$PROJ/resources/DejaVuSans-LICENSE.txt" "$APPDIR/licenses/"
 P="$ROOT/tools/packaging"
 cp "$P/run_backbreaker.sh" "$P/AppRun" "$APPDIR/"
 cp "$P/backbreaker-recomp.desktop" "$APPDIR/"
+# For RecompLauncher (recomplauncher.com): how it sets the game up, starts it and shows its settings.
+cp "$ROOT/recomplauncher.json" "$APPDIR/"
 # Icon: the game's own title image, taken from your copy (the launcher extracts it from default.xex into
 # launcher/cache/achievements/icons/ when the Achievements page is opened). Not kept in the repository.
 ICON="$ROOT/launcher/cache/achievements/icons/title.png"

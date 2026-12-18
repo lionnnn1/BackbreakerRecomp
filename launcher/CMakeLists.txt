@@ -37,13 +37,20 @@ add_executable(backbreaker-launcher
   src/achievements.cpp
   src/platform.cpp
   $<IF:$<PLATFORM_ID:Windows>,src/platform_win.cpp,src/platform_posix.cpp>
+  src/key_names.cpp
   src/settings_pages.cpp
   src/widgets.cpp)
 target_include_directories(backbreaker-launcher PRIVATE
   src
   ${REX_SDK_SRC}/thirdparty/tomlplusplus/include
   ${REX_SDK_SRC}/thirdparty/Vulkan-Headers/include)
-target_compile_definitions(backbreaker-launcher PRIVATE BB_DEFAULT_ROOT="${BB_ROOT}")
+# Where to look when the program is not inside the project or a package. A Windows build is always packaged:
+# no folder of the build PC goes into it.
+set(BB_DEFAULT_ROOT "${BB_ROOT}")
+if (WIN32)
+  set(BB_DEFAULT_ROOT ".")
+endif ()
+target_compile_definitions(backbreaker-launcher PRIVATE BB_DEFAULT_ROOT="${BB_DEFAULT_ROOT}")
 target_link_libraries(backbreaker-launcher PRIVATE launcher_imgui SDL3::SDL3 ${CMAKE_DL_LIBS})
 if(WIN32)
   # A windowed program (no console window), named for the package.

@@ -27,7 +27,7 @@ for f in "$GAME_BUILD/backbreaker" "$LAUNCHER" "$REXGLUE"; do
 done
 
 rm -rf "$PKG"
-mkdir -p "$PKG/bin" "$PKG/launcher/lib" "$PKG/tools" "$PKG/logs"  # game/ is created by the install
+mkdir -p "$PKG/bin" "$PKG/launcher/lib" "$PKG/logs"  # game/ is created by the install
 
 # Game, its runtime libraries (found next to it through RUNPATH $ORIGIN) and the extraction tool,
 # which uses the same libraries.
@@ -42,8 +42,9 @@ SDL="$(ldconfig -p | awk '/libSDL3\.so\.0 .*x86-64/ {print $NF; exit}')"
 [ -n "$SDL" ] || SDL=/usr/lib/libSDL3.so.0
 cp -L "$SDL" "$PKG/launcher/lib/libSDL3.so.0"
 
-# Prompt pack builder and archive tool.
-cp "$ROOT/tools/make_prompts.py" "$ROOT/tools/pk_tool.py" "$PKG/tools/"
+# The font of the drawn button prompts is built into the game: its licence goes along.
+mkdir -p "$PKG/licenses"
+cp "$PROJ/resources/DejaVuSans-LICENSE.txt" "$PKG/licenses/"
 
 # First-start shader cache seed (copied into an empty cache by the game; "Preparing shaders" screen).
 CACHE="$PROJ/out/build/opt/user/cache/shaders/shareable"
@@ -82,7 +83,6 @@ Requirements
 - A recent Linux distribution: built on Arch-based CachyOS (glibc 2.44). Older distributions
   (for example Ubuntu 22.04) will fail to start it with a "GLIBC_... not found" message.
 - For installing from a zip/7z/rar: bsdtar (package libarchive).
-- For other button prompt sets (PlayStation, Switch, Keyboard): python3 with Pillow and numpy.
 - Optional: afmf-linux for the Frame generation option.
 
 Recommended: 30 fps (the default). The game animates players 30 times a second; above 30 fps they

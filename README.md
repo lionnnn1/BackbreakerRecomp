@@ -62,8 +62,8 @@ and modern-PC extras.
    your original is not changed.
 3. Press **Play**. The first start prepares the shaders, so the first menus and levels can stutter briefly.
 
-In game: **F1** opens the settings menu (the same pages as the launcher's Settings), F3 a debug overlay, F4 every
-runtime setting.
+In game: **HELP & OPTIONS > PC SETTINGS**, or **F1** for an overlay with the same pages as the launcher's Settings.
+F3 opens a debug overlay, F4 every runtime setting.
 
 Where things are kept:
 
@@ -80,19 +80,32 @@ To build it yourself instead, see [Building](#building).
 
 - **Launcher**: installs the game from your package/folder, Settings pages (graphics, audio, gameplay, controls,
   keyboard, gamepad, split-screen, profiles, achievements, advanced), Play, close a stuck game.
-- **In-game settings menu (F1)**: the launcher's Settings pages, in game: every tab and option, changed live where
+- **PC SETTINGS in the game's own menus** (HELP & OPTIONS on the main menu and in the pause menu): display, graphics,
+  performance, audio, controls, keys and system, in the game's own look.
+- **Settings overlay (F1)**: the launcher's Settings pages, in game: every tab and option, changed live where
   the game allows it (the rest apply after a restart, which the menu offers). Keyboard, mouse or controller.
 - **Native look by default**: 720p, 30 fps, no forced filtering, as on the console. Everything else is optional.
 - **Ultrawide** (21:9, 32:9) with the 2D layer kept centred, and a field-of-view setting.
-- **Button prompts**: original, modern Xbox, PlayStation, Switch, or your own keyboard keys, drawn from the game's
-  own images when the game starts.
-- **Keyboard and mouse** with a layout made for the game, rebinding, and local **split-screen** for two players with
+- **Button prompts**: original, modern Xbox, PlayStation, Switch, or your own keyboard keys, drawn at your render
+  resolution.
+- **Keyboard and mouse** with a layout made for the game, rebinding (jukes and spins on one key each) and a mouse
+  pointer in the menus; local **split-screen** for two players with
   a free choice of who uses which controller or the keyboard.
-- **Achievements** (stored locally) and a profile name.
+- **Achievements** (stored locally), shown by the main menu's ACHIEVEMENTS button and the launcher, and a profile name.
 - **Frame generation** (optional, Linux, with the separately installed afmf-linux layer) for a smooth 60 from 30 fps.
 - **First-start shader preparation** with a progress screen.
 
 The game never connects to Xbox Live or any other online service.
+
+## Upcoming
+
+Planned, roughly from easier to harder. These are plans, not promises.
+
+- **0.3: automatic button icons.** Switch between keyboard/mouse and controller icons as you play.
+- **0.4: online play and leaderboards.** Replace Xbox Live: peer-to-peer matches with friend codes and invites, and
+  the game's challenge leaderboards.
+- **0.5: new Vulkan renderer.** Replace the Xbox 360 graphics emulation, for better speed, more platforms and smoother
+  player animation above 30 fps.
 
 ## Known limitations
 
@@ -121,6 +134,8 @@ used only to identify the game this port is for. All game content belongs to its
 - [Dear ImGui](https://github.com/ocornut/imgui) by Omar Cornut: the launcher and in-game menus.
 - **"Dark" theme of the in-game panels**: "DarkStyle", shared in Dear ImGui's style thread:
   https://github.com/ocornut/imgui/issues/707#issuecomment-4107169777
+- [DejaVu Sans Bold](https://dejavu-fonts.github.io/): the lettering of the drawn button prompts
+  ([licence](backbreaker/resources/DejaVuSans-LICENSE.txt)).
 - [SDL](https://www.libsdl.org/) (windowing, input, audio), [toml++](https://github.com/marzer/tomlplusplus)
   (settings files), and the other libraries bundled with the SDK.
 - [Mesa](https://mesa3d.org/) Turnip (Vulkan driver used by the ARM64 handheld package).

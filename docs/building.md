@@ -7,12 +7,11 @@ This repository holds no game code. The game's code is recompiled on your own ma
 
 - Linux x86-64, a CPU with AVX2 (x86-64-v3), a Vulkan 1.3 driver.
 - clang 20 or newer (C++23) with lld, CMake 3.25+, Ninja, git, SDL3 (for the launcher), bsdtar (to install from a zip/7z/rar).
-- Optional: python3 with Pillow and numpy (the PlayStation / Switch / Xbox / keyboard button-prompt sets).
 
 | Distribution | Packages |
 |---|---|
-| Arch / CachyOS | `pacman -S clang lld cmake ninja git sdl3 libarchive python-pillow python-numpy` |
-| Debian 13 / Ubuntu 25.04+ | `apt install clang-20 lld-20 cmake ninja-build git libsdl3-dev libarchive-tools python3-pil python3-numpy` |
+| Arch / CachyOS | `pacman -S clang lld cmake ninja git sdl3 libarchive` |
+| Debian 13 / Ubuntu 25.04+ | `apt install clang-20 lld-20 cmake ninja-build git libsdl3-dev libarchive-tools` |
 
 On Debian/Ubuntu, if `clang` is older than 20, use the `clang-20` packages (from apt.llvm.org if your release
 lacks them) and pass `-DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20` when building by hand.
@@ -71,7 +70,7 @@ Notes:
 - `-DBACKBREAKER_TEST_HOOKS` compiles developer test hooks into the game (`BB_TEST_ACTION`, `BB_TEST_OVERLAY`, ...).
 - The SDK changes this project needs (`sdk_changes/rexglue-sdk-local.diff`, against the commit in
   `sdk_changes/rexglue-sdk-base-commit.txt`): a frame counter and frame-time recorder, a fix for a freeze when the
-  on-screen keyboard closes, the `kernel.user_name` profile name, `hid.player_order` / `hid.mnk_player`, the
+  on-screen keyboard closes, a fix for an occasional hang on a black screen at start-up (Linux), the `kernel.user_name` profile name, `hid.player_order` / `hid.mnk_player`, the
   first-start shader progress, a `memfd_create` fallback for systems without `/dev/shm`, and two inert
   experiments switched on only by environment variables (`BB_GPUCONST`, `BB_CHARSMOOTH`).
 

@@ -9,6 +9,7 @@
 #include <initializer_list>
 #include <filesystem>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <imgui.h>
@@ -25,12 +26,26 @@ struct Option {
 // Numbers compare as numbers ("1" == "1.0"), everything else as text.
 bool SameText(const std::string& a, const std::string& b);
 
-// The 25 bindings of the keyboard-and-mouse pad (hid.keybind_*), in the order shown.
+// The keys of the keyboard-and-mouse pad by move, in the order shown. A binding is a setting
+// (hid.keybind_*), "a|b" = either of two settings do the same, or "a&b" = the key is on both at once
+// (super showboat; jukes and spins are right stick diagonals, "hid.keybind_rstick_up&left").
 struct KeyBind {
   const char* setting;
   const char* label;
 };
-extern const KeyBind kKeyBinds[25];
+extern const KeyBind kKeyBinds[17];
+// Inputs the game does not use in play (stick presses, d-pad, guide): no rows, but reset with the others.
+const std::vector<std::string>& UnlistedKeySettings();
+// The setting(s) that hold a binding.
+std::vector<std::string> BindingSettings(const std::string& binding);
+// The keys of a binding. "a|b" leaves out the keys on both.
+std::string KeysOf(const GameConfig& config, const std::string& binding);
+// The settings to write so that `binding` has exactly these keys. A key does one thing within a pair or
+// on the right stick: it is taken off the others there.
+std::vector<std::pair<std::string, std::string>> KeyChanges(const GameConfig& config, const std::string& binding,
+                                                            const std::string& keys);
+// The keyboard layout designed for Backbreaker (launcher Keyboard page, in-game PC SETTINGS).
+const std::vector<std::pair<const char*, const char*>>& SimpleKeyboardLayout();
 
 // The launcher's own settings (launcher.toml): not read by the game.
 struct LauncherSettings {
@@ -93,6 +108,9 @@ class SettingsPages {
   // full-screen window. Returns true when Back was chosen.
   bool Draw(const char* title);
 
+  // Only the achievement list, full screen (the game's own ACHIEVEMENTS menu entry). Same result.
+  bool DrawAchievementsPage();
+
   // The footer with key hints, the status/error message and the controller state.
   void DrawFooter(const std::vector<std::pair<const char*, const char*>>& hints);
 
@@ -124,6 +142,7 @@ class SettingsPages {
   void DrawAudioRows(RowList& rows);
   void DrawGameplayRows(RowList& rows);
   void DrawControlsRows(RowList& rows);
+  void SetKeys(const char* binding, const std::string& keys);
   void ApplySimpleKeyboardLayout();
   void DrawKeyboardRows(RowList& rows);
   void DrawGamepadRows(RowList& rows);
@@ -131,6 +150,7 @@ class SettingsPages {
   void DrawNetworkRows(RowList& rows);
   void DrawAdvancedRows(RowList& rows);
   void DrawProfileRows(RowList& rows);
+  bool DrawHeader(const char* title);
   void DrawAchievementRows(RowList& rows);
   void EnsureAchievements();
 

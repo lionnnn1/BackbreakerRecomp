@@ -653,3 +653,25 @@ index 208b74f4..2f39d66a 100644
  };
  
  /** Returns the settings the XAM exports read. */
+diff --git a/src/base/threading_posix.cpp b/src/base/threading_posix.cpp
+index 809fc8f0..b304cddb 100644
+--- a/src/base/threading_posix.cpp
++++ b/src/base/threading_posix.cpp
+@@ -1544,6 +1544,7 @@ class PosixCondition<Thread> : public PosixConditionBase {
+         suspend_count_ = 0;
+         token_owed_ = false;
+         state_ = State::kRunning;
++        state_signal_.notify_all();
+         return false;
+       }
+     }
+@@ -1562,6 +1563,9 @@ class PosixCondition<Thread> : public PosixConditionBase {
+     suspend_count_ = 0;
+     token_owed_ = false;
+     state_ = State::kRunning;
++    // A thread just leaving its create-suspended wait may have woken while suspend_count_ was 1 and
++    // gone back to sleep: without this it never starts.
++    state_signal_.notify_all();
+     return false;
+   }
+ 

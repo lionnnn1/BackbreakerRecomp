@@ -17,6 +17,7 @@
 #ifndef _WIN32
 #include <sys/wait.h>
 #endif
+#include "patch_pack.h"
 #include "portable.h"
 #include <algorithm>
 #include <optional>
@@ -58,6 +59,14 @@
 #ifndef _WIN32
 extern char** environ;
 #endif
+
+void StartTestDriver();  // test_driver.cpp (BB_PADSCRIPT)
+
+// Shared by the F1 menu and the in-game PC Settings pages (pc_settings.cpp): applies settings that
+// changed in backbreaker.toml to the running game where they allow it. Returns false and sets `error`
+// when a value was refused. Settings that only take effect at the next start mark a restart.
+bool ApplyChangedSettings(GameConfig& config, const std::vector<std::string>& changed, std::string& error);
+bool RestartPendingAfterChanges();
 
 namespace {
 
@@ -369,52 +378,26 @@ bool FrameGenerationRequested() {
   return false;
 }
 
-// Button prompts: builds (or reuses) the patch pack for a prompt set in the data folder, in
-// prompts/<set>/, with tools/make_prompts.py from the program's folder or a parent, and returns its folder.
-// The keyboard set is rebuilt whenever the config file (key bindings) is newer than the pack.
+// The patch pack for a button prompt set (patch_pack.h), in prompts/<set>/ next to the config file. Built
+// when it is missing or out of date; returns its folder.
 std::optional<std::filesystem::path> PreparePrompts(const std::string& set) {
-  namespace fs = std::filesystem;
-  std::error_code ec;
-  const fs::path exe_dir = portable::ExePath().parent_path();
-  if (exe_dir.empty()) return std::nullopt;
-  const fs::path config = REX_PATHS().config_file.Get();
-  const fs::path dir = config.parent_path() / "prompts" / set;
-  const fs::path pack = dir / "PatchPackedOutputX360.pkh";
-  fs::path script;
-  for (fs::path p = exe_dir; !p.empty() && p != p.root_path(); p = p.parent_path()) {
-    if (fs::exists(p / "tools/make_prompts.py", ec)) {
-      script = p / "tools/make_prompts.py";
-      break;
-    }
+  const std::filesystem::path config = REX_PATHS().config_file.Get();
+  const std::filesystem::path dir = config.parent_path() / "prompts" / set;
+  const auto start = std::chrono::steady_clock::now();
+  bool built = false;
+  std::string error;
+  const int sharpness = std::clamp(std::max(std::atoi(GetSetting("gpu.resolution_scale_x").c_str()),
+                                            std::atoi(GetSetting("gpu.resolution_scale_y").c_str())), 1, 4);
+  if (!BuildPatchPack(set, dir, GetSetting("title.game_root"), config, sharpness, built, error)) {
+    REXLOG_WARN("backbreaker: PC Settings and button prompts '{}' could not be built: {}", set, error);
+    std::error_code ec;
+    return std::filesystem::exists(dir / "PatchPackedOutputX360.pkh", ec) ? std::optional(dir) : std::nullopt;
   }
-  bool stale = !fs::exists(pack, ec);
-  if (!stale && !script.empty() && fs::last_write_time(script, ec) > fs::last_write_time(pack, ec)) stale = true;
-  if (!stale && set == "keyboard" && fs::exists(config, ec) &&
-      fs::last_write_time(config, ec) > fs::last_write_time(pack, ec)) {
-    stale = true;
+  if (built) {
+    REXLOG_INFO("backbreaker: built PC Settings and button prompts '{}' in {} ms", set,
+                std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count());
   }
-  if (stale) {
-    if (script.empty()) {
-      REXLOG_WARN("backbreaker: button prompts '{}': tools/make_prompts.py not found", set);
-      return fs::exists(pack, ec) ? std::optional<fs::path>(dir) : std::nullopt;
-    }
-    fs::path game_dir = GetSetting("title.game_root");
-    if (game_dir.empty()) game_dir = script.parent_path().parent_path() / "game";
-    std::vector<std::string> args = {"python3", script.string(), set, dir.string(), "--game", game_dir.string(),
-                                     "--config", config.string()};
-    int rc = portable::RunAndWait(args);
-#ifdef _WIN32
-    if (rc != 0) {  // Windows installs usually name it python (or py)
-      args[0] = "python";
-      rc = portable::RunAndWait(args);
-    }
-#endif
-    if (rc != 0) {
-      REXLOG_WARN("backbreaker: button prompts '{}' could not be built (python3 with Pillow and numpy needed)", set);
-      return fs::exists(pack, ec) ? std::optional<fs::path>(dir) : std::nullopt;
-    }
-    REXLOG_INFO("backbreaker: built button prompts '{}'", set);
-  }
+  SetSharpImages(PackImages(dir), sharpness);
   return dir;
 }
 
@@ -503,7 +486,7 @@ ImFont* PortMenuFont() {
   return font ? font : ImGui::GetFont();
 }
 
-class OptionsOverlay final : public rex::ui::DialogBase, public SettingsHost {
+class OptionsOverlay : public rex::ui::DialogBase, public SettingsHost {
  public:
   explicit OptionsOverlay(rex::ui::IUISystem& ui)
       : ui_(ui), paths_(FindProjectPaths()), config_(REX_PATHS().config_file.Get()), pages_(*this) {
@@ -520,6 +503,11 @@ class OptionsOverlay final : public rex::ui::DialogBase, public SettingsHost {
     if (ImGui::GetCurrentContext())
       for (auto& [id, tex] : icons_)
         if (tex) ImGui::UnregisterUserTexture(tex.get());
+  }
+
+  void OnShow() override {
+    pads_ready_ = false;
+    pages_.ReloadAchievements();  // the game may have unlocked some
   }
 
   // The menu takes the keyboard, mouse and pads while it is open.
@@ -552,13 +540,13 @@ class OptionsOverlay final : public rex::ui::DialogBase, public SettingsHost {
       ImGui::GetWindowDrawList()->AddRectFilledMultiColor(
           ImVec2(0, 0), io.DisplaySize, IM_COL32(16, 30, 58, 238), IM_COL32(10, 20, 40, 238),
           IM_COL32(5, 10, 22, 238), IM_COL32(8, 16, 32, 238));
-      close = pages_.Draw("Backbreaker: Vengeance  -  Settings (F1)");
+      close = DrawPage();
     }
     ImGui::End();
     ImGui::PopFont();
     ImGui::PopStyleColor(2);
     ImGui::PopStyleVar(2);
-    if (close) ui_.ShowOverlay("options", false);
+    if (close) ui_.ShowOverlay(Name(), false);
     return true;
   }
 
@@ -568,26 +556,10 @@ class OptionsOverlay final : public rex::ui::DialogBase, public SettingsHost {
   uint64_t Ticks() const override { return SDL_GetTicks(); }
 
   void OnSaved(const std::vector<std::string>& changed) override {
-    for (const std::string& name : changed) {
-      auto found = REX_SETTINGS().Find(name);
-      if (!found) continue;
-      rex::SettingBase& setting = **found;
-      const std::string value = config_.Get(name);
-      if (setting.IsFrozen()) {  // init-only: read once at start
-        restart_needed_ = true;
-        continue;
-      }
-      std::string error;
-      SetSetting(name.c_str(), value, error);
-      if (!error.empty()) pages_.SetError(error);
-      if (setting.GetConstraints().mode == rex::SettingMode::kRequiresRestart) restart_needed_ = true;
-      if (name == "backbreaker.perf_overlay") ui_.ShowOverlay("perf", value != "off");
-      // The button prompt pack (keyboard set) is built from the key bindings when the game starts.
-      if (name.rfind("hid.keybind_", 0) == 0 && GetSetting("backbreaker.button_prompts") == "keyboard")
-        restart_needed_ = true;
-    }
+    std::string error;
+    if (!ApplyChangedSettings(config_, changed, error)) pages_.SetError(error);
   }
-  bool RestartPending() override { return restart_needed_ || !REX_SETTINGS().GetRestartPending().empty(); }
+  bool RestartPending() override { return RestartPendingAfterChanges(); }
 
   std::vector<Option> Monitors() override {
     std::vector<Option> out;
@@ -643,6 +615,11 @@ class OptionsOverlay final : public rex::ui::DialogBase, public SettingsHost {
   }
 
   bool HasController() override { return SDL_HasGamepad(); }
+
+ protected:
+  virtual const char* Name() const { return "options"; }
+  virtual bool DrawPage() { return pages_.Draw("Backbreaker: Vengeance  -  Settings (F1)"); }  // true = close
+  SettingsPages& Pages() { return pages_; }
 
  private:
   std::unique_ptr<ImTextureData> LoadIcon(uint32_t image_id) {
@@ -763,13 +740,23 @@ class OptionsOverlay final : public rex::ui::DialogBase, public SettingsHost {
   ProjectPaths paths_;
   GameConfig config_;
   SettingsPages pages_;
-  bool restart_needed_ = false;
   std::unique_ptr<rex::filesystem::IXDBFTitleData> xdbf_;
   std::map<uint32_t, std::unique_ptr<ImTextureData>> icons_;
   bool pad_buttons_[4] = {};
   bool pads_ready_ = false;
   int pad_dir_ = 0;
   uint64_t pad_repeat_at_ = 0;
+};
+
+// The main menu's ACHIEVEMENTS entry. The game asks the console for its achievements screen
+// (XamShowAchievementsUI, which the SDK does not have): show the port's own list.
+class AchievementsOverlay final : public OptionsOverlay {
+ public:
+  using OptionsOverlay::OptionsOverlay;
+
+ protected:
+  const char* Name() const override { return "game_achievements"; }
+  bool DrawPage() override { return Pages().DrawAchievementsPage() || ImGui::IsMouseClicked(ImGuiMouseButton_Right); }
 };
 
 // First-start shader screen. While the SDK builds the graphics pipelines from the shader cache
@@ -839,8 +826,13 @@ std::unique_ptr<rex::ui::IDialog> CreateOptionsOverlay(rex::ui::IUISystem& ui) {
   return std::make_unique<OptionsOverlay>(ui);
 }
 
+std::unique_ptr<rex::ui::IDialog> CreateAchievementsOverlay(rex::ui::IUISystem& ui) {
+  return std::make_unique<AchievementsOverlay>(ui);
+}
+
 constexpr rex::ui::OverlayConfig kOverlays[] = {
     {"options", {rex::VirtualKey::kF1}, &CreateOptionsOverlay},
+    {"game_achievements", {}, &CreateAchievementsOverlay},
     {"perf", {}, &CreatePerfOverlay},
     {"shaders", {}, &CreateShaderOverlay},
 };
@@ -873,6 +865,69 @@ void SeedShaderCache() {
     g_no_shader_cache = true;
     REXLOG_INFO("backbreaker: no shader cache yet; shaders are compiled when first needed");
   }
+}
+
+namespace {
+std::atomic<bool> g_restart_needed{false};
+std::vector<std::string> g_pending_at_start;
+rex::ui::IUISystem* g_ui_system = nullptr;  // set in OnInit
+}  // namespace
+
+bool ApplyChangedSettings(GameConfig& config, const std::vector<std::string>& changed, std::string& error) {
+  bool ok = true;
+  for (const std::string& name : changed) {
+    auto found = REX_SETTINGS().Find(name);
+    if (!found) continue;
+    rex::SettingBase& setting = **found;
+    const std::string value = config.Get(name);
+    if (setting.IsFrozen()) {  // init-only: read once at start
+      g_restart_needed = true;
+      continue;
+    }
+    std::string one_error;
+    if (!SetSetting(name.c_str(), value, one_error)) {
+      error = one_error;
+      ok = false;
+    }
+    if (setting.GetConstraints().mode == rex::SettingMode::kRequiresRestart) g_restart_needed = true;
+    if (name == "backbreaker.perf_overlay" && g_ui_system) g_ui_system->ShowOverlay("perf", value != "off");
+    // The button prompt pack (keyboard set) is built from the key bindings when the game starts.
+    if (name.rfind("hid.keybind_", 0) == 0 && GetSetting("backbreaker.button_prompts") == "keyboard")
+      g_restart_needed = true;
+  }
+  return ok;
+}
+
+// In-game PC SETTINGS (pc_settings.cpp): action rows and rows that need something installed.
+void PcSettingsAction(const std::string& action) {
+  if (action == "restart") RestartGame();
+  if (action == "quit") rex::app::RequestShutdown(0);
+}
+bool PcSettingsAvailable(const std::string& feature) {
+  if (feature == "afmf") {
+#ifdef _WIN32
+    return false;
+#else
+    return AfmfInstalled();
+#endif
+  }
+  return true;
+}
+
+// menu_mouse.cpp: the F1 menu or a prompt has the input.
+// The game asked for the console's achievements screen (backbreaker_hooks.cpp).
+void ShowAchievements() {
+  if (rex::ui::IUISystem* ui = g_ui_system) ui->PostTask([ui] { ui->ShowOverlay("game_achievements", true); });
+}
+
+bool MenuMouseBlocked() { return g_ui_system && g_ui_system->IsExclusiveInputActive(); }
+
+bool RestartPendingAfterChanges() {
+  if (g_restart_needed) return true;
+  for (const std::string& name : REX_SETTINGS().GetRestartPending()) {
+    if (std::find(g_pending_at_start.begin(), g_pending_at_start.end(), name) == g_pending_at_start.end()) return true;
+  }
+  return false;
 }
 
 class BackbreakerApp : public rex::app::TitleApp {
@@ -945,19 +1000,23 @@ class BackbreakerApp : public rex::app::TitleApp {
       (void)registry.SetText(rex::SettingLayer::kTitle, "gpu.xenos.present_aspect",
                              std::to_string(width) + ":" + std::to_string(height));
     }
-    // Button prompts: a patch pack mounted as the title update (the game reads
-    // update:\\PatchPackedOutputX360.pkh/.pkd on top of its own archive).
-    if (const std::string prompts = GetBackbreakerSettings().button_prompts.Get(); prompts != "original") {
+    // Patch pack mounted as the title update (the game reads update:\\PatchPackedOutputX360.pkh/.pkd
+    // on top of its own archive): the button prompt set plus the in-game PC Settings pages.
+    {
+      std::string prompts = GetBackbreakerSettings().button_prompts.Get();
+      if (prompts.empty()) prompts = "original";
       if (auto dir = PreparePrompts(prompts)) {
         (void)REX_SETTINGS().SetText(rex::SettingLayer::kTitle, "title.update_root", dir->string());
         REXLOG_INFO("backbreaker: button prompts '{}' from {}", prompts, dir->string());
       }
     }
     SeedShaderCache();
+    StartTestDriver();
     auto base = TitleApp::OnInit();
     if (!base) {
       return base;
     }
+    g_pending_at_start = REX_SETTINGS().GetRestartPending();  // our own start-up values, not the player's
 #ifdef BACKBREAKER_TEST_HOOKS
     // Test hook: BB_TEST_ACTION=shutdown|restart BB_TEST_DELAY=<seconds> triggers it without the UI.
     if (const char* action = std::getenv("BB_TEST_ACTION")) {
@@ -994,6 +1053,7 @@ class BackbreakerApp : public rex::app::TitleApp {
     }
 #endif  // BACKBREAKER_TEST_HOOKS
     g_graphics = &GetGraphics();
+    g_ui_system = &GetUI();
     auto added = GetUI().AddOverlays(kOverlays);
     if (added) GetUI().ShowOverlay("shaders", true);
     // Test hook: BB_F1_TAB=<tab>[:<row>] opens the F1 menu on that tab at start.

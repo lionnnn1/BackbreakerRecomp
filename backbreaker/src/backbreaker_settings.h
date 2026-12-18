@@ -25,7 +25,7 @@ class BackbreakerSettings final : public rex::SettingOwner {
               "Performance overlay in the corner: off, minimal, detailed or full");
   REX_SETTING(std::string, button_prompts, "original",
               "Button prompt icons: original, xbox (modern), playstation, switch or keyboard. Built from "
-              "the game's own files by tools/make_prompts.py and mounted as the title update. Applied at "
+              "the game's own files by the program and mounted as the title update. Applied at "
               "the next start",
               rex::kRequiresRestart);
   REX_SETTING(bool, frame_generation, false,

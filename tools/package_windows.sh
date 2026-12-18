@@ -4,7 +4,7 @@
 # saves. Layout:
 #   BackbreakerLauncher.exe + SDL3.dll + VC++ runtime DLLs   the launcher (install, settings, play)
 #   bin\  backbreaker.exe, ReXGlue DLLs, rexglue.exe (package extractor), VC++ runtime DLLs
-#   tools\ make_prompts.py, pk_tool.py (optional button prompt sets; need Python with Pillow + numpy)
+#   licenses\ licence of the built-in font
 # The game files are installed by the launcher into game\.
 #
 #   tools/package_windows.sh [--no-shader-seed] [out_dir]      (default: dist/)
@@ -24,7 +24,7 @@ NAME=BackbreakerRecomp-windows-x64
 PKG="$OUT/$NAME"
 BUILD="$PROJ/out/build/win"
 LAUNCHER="$ROOT/launcher/out/build-win"
-SDK_BIN="$ROOT/rexglue-sdk/out/install/win-amd64/bin"
+SDK_BIN="${BB_WIN_SDK:-$ROOT/rexglue-sdk/out/install/win-amd64}/bin"  # the SDK the game was built with
 LAUNCHER_SDL="$ROOT/toolchains/win-sdl3/install/bin/SDL3.dll"
 # Microsoft Visual C++ runtime (redistributable files, from Microsoft's VC143.CRT redist package; see
 # docs/building.md for how to download it).
@@ -36,7 +36,7 @@ done
 [ -n "$VCRT" ] || { echo "missing: toolchains/vcredist (VC++ runtime DLLs, see docs/building.md)"; exit 1; }
 
 rm -rf "$PKG"
-mkdir -p "$PKG/bin" "$PKG/tools"
+mkdir -p "$PKG/bin"
 # Game and its libraries. Not needed at run time but harmless: the null GPU backend and the profiler stub.
 cp "$BUILD/backbreaker.exe" "$BUILD"/*.dll "$PKG/bin/"
 cp "$SDK_BIN/rexglue.exe" "$PKG/bin/"
@@ -45,7 +45,9 @@ cp "$VCRT"/*.dll "$PKG/bin/"
 cp "$LAUNCHER/BackbreakerLauncher.exe" "$PKG/"
 cp "$LAUNCHER_SDL" "$PKG/SDL3.dll"
 cp "$VCRT"/*.dll "$PKG/"
-cp "$ROOT/tools/make_prompts.py" "$ROOT/tools/pk_tool.py" "$PKG/tools/"
+# The font of the drawn button prompts is built into the game: its licence goes along.
+mkdir -p "$PKG/licenses"
+cp "$PROJ/resources/DejaVuSans-LICENSE.txt" "$PKG/licenses/"
 
 # First-start shader cache seed (copied into an empty cache by the game; "Preparing shaders" screen).
 CACHE="$PROJ/out/build/opt/user/cache/shaders/shareable"
@@ -89,8 +91,13 @@ if find "$PKG" \( -iname '*.xex' -o -iname '*.pkd' -o -iname '*.pkh' \) | grep -
   echo "refusing: game files found in $PKG"; exit 1
 fi
 
+# Nor anything about the PC it was built on.
+if grep -rlaF -e "$ROOT" -e "$HOME" "$PKG"; then
+  echo "refusing: the files above contain folders of this PC"; exit 1
+fi
+
 rm -f "$OUT/$NAME.zip"
-bsdtar -C "$OUT" --format zip -cf "$OUT/$NAME.zip" "$NAME"
+bsdtar -C "$OUT" --format zip --uid 0 --gid 0 -cf "$OUT/$NAME.zip" "$NAME"
 (cd "$OUT" && sha256sum "$NAME.zip" > "$NAME.zip.sha256")
 du -sh "$PKG" "$OUT/$NAME.zip"
 echo "package: $PKG"

@@ -1,0 +1,541 @@
+# In-game PC Settings: the pages, rows and texts. Read by src/patch_pack.cpp (builds the menu
+# scenes and their text from the player's own game files) and by the game (backbreaker_opt/src/
+# pc_settings.cpp: what each row reads and writes). Change both sides by editing this file only.
+#
+# Text: [English, Spanish, French, German, Italian], in CAPITALS like the game's own menus. The
+# game's menu font has capitals, digits, ASCII punctuation and the accented capitals the game uses;
+# the build stops with a message if a character is missing.
+#
+# Row kinds
+#   choice   setting + options [{value, text}], or options with set = {setting = value, ...} when one
+#            choice writes several settings (the first option whose values all match is shown)
+#   toggle   a true/false setting, shown ON / OFF
+#   slider   a number setting: min, max, step, show = "percent" (value x 100 %) | "times" (value X) | "number";
+#            a value between the steps shows the nearest step
+#   header   a section title (not selectable)
+#   reset    puts every setting of the page back to its default
+#   action   a button: action = "restart" | "quit" | "keyboard_layout" (the launcher's Backbreaker
+#            layout), button = text key in [strings]
+#   key      a keyboard binding (hid.keybind_*): A = press the new key, right = add a second key,
+#            left = clear; shows the bound keys
+# A page taller than the screen scrolls.
+# Row fields: id (unique on the page), text, enabled_if = {setting = value} (greyed out otherwise),
+# needs = "afmf" (greyed out when that is not installed).
+# Whether a change applies at once or after a restart comes from the game's own setting registry.
+
+[strings]
+title = ["PC SETTINGS", "AJUSTES DE PC", "PARAMÈTRES PC", "PC-EINSTELLUNGEN", "IMPOSTAZIONI PC"]
+restart = ["RESTART THE GAME TO APPLY", "REINICIA EL JUEGO PARA APLICAR", "REDÉMARREZ LE JEU POUR APPLIQUER",
+           "SPIEL NEU STARTEN ZUM ÜBERNEHMEN", "RIAVVIA IL GIOCO PER APPLICARE"]
+on = ["ON", "SÍ", "OUI", "AN", "SÌ"]
+off = ["OFF", "NO", "NON", "AUS", "NO"]
+reset = ["RESET", "RESTABLECER", "RÉINITIALISER", "ZURÜCKSETZEN", "RIPRISTINA"]
+default = ["DEFAULT", "PREDETERMINADO", "PAR DÉFAUT", "STANDARD", "PREDEFINITO"]
+restart_now = ["RESTART", "REINICIAR", "REDÉMARRER", "NEU STARTEN", "RIAVVIA"]
+quit_now = ["QUIT", "SALIR", "QUITTER", "BEENDEN", "ESCI"]
+reset_text = ["RESET TO DEFAULT", "VALORES PREDETERMINADOS", "VALEURS PAR DÉFAUT", "STANDARDWERTE", "VALORI PREDEFINITI"]
+press_key = ["PRESS A KEY", "PULSA UNA TECLA", "APPUYEZ SUR UNE TOUCHE", "TASTE DRÜCKEN", "PREMI UN TASTO"]
+blank = [" ", " ", " ", " ", " "]
+no_key = ["NONE", "NINGUNA", "AUCUNE", "KEINE", "NESSUNO"]
+apply = ["APPLY", "APLICAR", "APPLIQUER", "ANWENDEN", "APPLICA"]
+game_default = ["GAME DEFAULT", "PREDETERMINADO", "PAR DÉFAUT", "SPIELSTANDARD", "PREDEFINITO"]
+
+[[page]]
+id = "display"
+text = ["DISPLAY", "PANTALLA", "AFFICHAGE", "ANZEIGE", "SCHERMO"]
+
+  [[page.row]]
+  id = "h_window"
+  kind = "header"
+  text = ["WINDOW", "VENTANA", "FENÊTRE", "FENSTER", "FINESTRA"]
+
+  [[page.row]]
+  id = "mode"
+  kind = "choice"
+  text = ["DISPLAY MODE", "MODO DE PANTALLA", "MODE D'AFFICHAGE", "ANZEIGEMODUS", "MODALITÀ SCHERMO"]
+  options = [
+    { set = { "ui.fullscreen" = "false", "ui.fullscreen_exclusive" = "false" }, text = ["WINDOWED", "VENTANA", "FENÊTRE", "FENSTER", "FINESTRA"] },
+    { set = { "ui.fullscreen" = "true", "ui.fullscreen_exclusive" = "false" }, text = ["FULLSCREEN", "PANTALLA COMPLETA", "PLEIN ÉCRAN", "VOLLBILD", "SCHERMO INTERO"] },
+    { set = { "ui.fullscreen" = "true", "ui.fullscreen_exclusive" = "true" }, text = ["EXCLUSIVE", "EXCLUSIVA", "EXCLUSIF", "EXKLUSIV", "ESCLUSIVO"] },
+  ]
+
+  [[page.row]]
+  id = "size"
+  kind = "choice"
+  text = ["WINDOW SIZE", "TAMAÑO DE VENTANA", "TAILLE DE FENÊTRE", "FENSTERGRÖSSE", "DIMENSIONE FINESTRA"]
+  enabled_if = { "ui.fullscreen" = "false" }
+  options = [
+    { set = { "ui.window_width" = "0", "ui.window_height" = "0" }, text = "@default" },
+    { set = { "ui.window_width" = "1280", "ui.window_height" = "720" }, text = "1280 X 720" },
+    { set = { "ui.window_width" = "1600", "ui.window_height" = "900" }, text = "1600 X 900" },
+    { set = { "ui.window_width" = "1920", "ui.window_height" = "1080" }, text = "1920 X 1080" },
+    { set = { "ui.window_width" = "2560", "ui.window_height" = "1440" }, text = "2560 X 1440" },
+    { set = { "ui.window_width" = "3440", "ui.window_height" = "1440" }, text = "3440 X 1440" },
+    { set = { "ui.window_width" = "3840", "ui.window_height" = "2160" }, text = "3840 X 2160" },
+  ]
+
+  [[page.row]]
+  id = "monitor"
+  kind = "choice"
+  setting = "ui.monitor"
+  text = ["MONITOR", "MONITOR", "ÉCRAN", "BILDSCHIRM", "MONITOR"]
+  options = [
+    { value = "0", text = ["FOLLOW MOUSE", "SEGUIR EL RATÓN", "SUIVRE LA SOURIS", "MAUS FOLGEN", "SEGUI IL MOUSE"] },
+    { value = "1", text = "1" },
+    { value = "2", text = "2" },
+    { value = "3", text = "3" },
+    { value = "4", text = "4" },
+  ]
+
+  [[page.row]]
+  id = "h_picture"
+  kind = "header"
+  text = ["PICTURE", "IMAGEN", "IMAGE", "BILD", "IMMAGINE"]
+
+  [[page.row]]
+  id = "aspect"
+  kind = "choice"
+  setting = "backbreaker.aspect_ratio"
+  text = ["ASPECT RATIO", "RELACIÓN DE ASPECTO", "FORMAT D'IMAGE", "SEITENVERHÄLTNIS", "PROPORZIONI"]
+  options = [
+    { value = "16:9", text = "16:9" },
+    { value = "21:9", text = "21:9" },
+    { value = "32:9", text = "32:9" },
+  ]
+
+  [[page.row]]
+  id = "bars"
+  kind = "choice"
+  setting = "gpu.xenos.present_letterbox"
+  text = ["SCREEN FIT", "AJUSTE", "AJUSTEMENT", "ANPASSUNG", "ADATTAMENTO"]
+  options = [
+    { value = "true", text = ["BLACK BARS", "BARRAS NEGRAS", "BANDES NOIRES", "SCHWARZE BALKEN", "BANDE NERE"] },
+    { value = "false", text = ["STRETCH", "ESTIRAR", "ÉTIRER", "STRECKEN", "ALLUNGA"] },
+  ]
+
+  [[page.row]]
+  id = "reset"
+  kind = "reset"
+  text = "@reset_text"
+
+[[page]]
+id = "graphics"
+text = ["GRAPHICS", "GRÁFICOS", "GRAPHISMES", "GRAFIK", "GRAFICA"]
+
+  [[page.row]]
+  id = "h_quality"
+  kind = "header"
+  text = ["IMAGE QUALITY", "CALIDAD DE IMAGEN", "QUALITÉ D'IMAGE", "BILDQUALITÄT", "QUALITÀ IMMAGINE"]
+
+  [[page.row]]
+  id = "resolution"
+  kind = "choice"
+  text = ["RENDER RESOLUTION", "RESOLUCIÓN INTERNA", "RÉSOLUTION DE RENDU", "RENDERAUFLÖSUNG", "RISOLUZIONE INTERNA"]
+  options = [
+    { set = { "gpu.resolution_scale_x" = "1", "gpu.resolution_scale_y" = "1" }, text = "1280 X 720 (1X)" },
+    { set = { "gpu.resolution_scale_x" = "2", "gpu.resolution_scale_y" = "2" }, text = "2560 X 1440 (2X)" },
+    { set = { "gpu.resolution_scale_x" = "3", "gpu.resolution_scale_y" = "3" }, text = "3840 X 2160 (3X)" },
+  ]
+
+  [[page.row]]
+  id = "aa"
+  kind = "choice"
+  setting = "gpu.xenos.swap_post_effect"
+  text = ["ANTI-ALIASING", "ANTIALIASING", "ANTICRÉNELAGE", "KANTENGLÄTTUNG", "ANTIALIASING"]
+  options = [
+    { value = "none", text = "@off" },
+    { value = "fxaa", text = "FXAA" },
+    { value = "fxaa_extreme", text = ["FXAA EXTREME", "FXAA EXTREMO", "FXAA EXTRÊME", "FXAA EXTREM", "FXAA ESTREMO"] },
+  ]
+
+  [[page.row]]
+  id = "aniso"
+  kind = "choice"
+  setting = "gpu.anisotropic_override"
+  text = ["TEXTURE FILTERING", "FILTRADO DE TEXTURAS", "FILTRAGE DES TEXTURES", "TEXTURFILTERUNG", "FILTRO TEXTURE"]
+  options = [
+    { value = "-1", text = "@game_default" },
+    { value = "0", text = "@off" },
+    { value = "1", text = "1X" },
+    { value = "2", text = "2X" },
+    { value = "3", text = "4X" },
+    { value = "4", text = "8X" },
+    { value = "5", text = "16X" },
+  ]
+
+  [[page.row]]
+  id = "h_camera"
+  kind = "header"
+  text = ["CAMERA", "CÁMARA", "CAMÉRA", "KAMERA", "TELECAMERA"]
+
+  [[page.row]]
+  id = "fov"
+  kind = "slider"
+  setting = "backbreaker.fov"
+  min = 0.75
+  max = 1.5
+  step = 0.05
+  show = "times"
+  text = ["FIELD OF VIEW", "CAMPO DE VISIÓN", "CHAMP DE VISION", "SICHTFELD", "CAMPO VISIVO"]
+
+  [[page.row]]
+  id = "smooth"
+  kind = "toggle"
+  setting = "backbreaker.camera_smoothing"
+  text = ["CAMERA SMOOTHING", "SUAVIZADO DE CÁMARA", "LISSAGE DE CAMÉRA", "KAMERAGLÄTTUNG", "FLUIDITÀ CAMERA"]
+
+  [[page.row]]
+  id = "reset"
+  kind = "reset"
+  text = "@reset_text"
+
+[[page]]
+id = "performance"
+text = ["PERFORMANCE", "RENDIMIENTO", "PERFORMANCES", "LEISTUNG", "PRESTAZIONI"]
+
+  [[page.row]]
+  id = "fps"
+  kind = "choice"
+  text = ["FPS LIMIT", "LÍMITE DE FPS", "LIMITE D'IPS", "FPS-LIMIT", "LIMITE FPS"]
+  options = [
+    { set = { "gpu.vsync" = "true", "gpu.vblank_rate" = "60" }, text = ["30 (RECOMMENDED)", "30 (RECOMENDADO)", "30 (RECOMMANDÉ)", "30 (EMPFOHLEN)", "30 (CONSIGLIATO)"] },
+    { set = { "gpu.vsync" = "true", "gpu.vblank_rate" = "120" }, text = "60" },
+    { set = { "gpu.vsync" = "true", "gpu.vblank_rate" = "180" }, text = "90" },
+    { set = { "gpu.vsync" = "true", "gpu.vblank_rate" = "240" }, text = "120" },
+    { set = { "gpu.vsync" = "true", "gpu.vblank_rate" = "288" }, text = "144" },
+    { set = { "gpu.vsync" = "false" }, text = ["UNLIMITED", "ILIMITADO", "ILLIMITÉ", "UNBEGRENZT", "ILLIMITATO"] },
+  ]
+
+  [[page.row]]
+  id = "framegen"
+  kind = "toggle"
+  setting = "backbreaker.frame_generation"
+  needs = "afmf"
+  text = ["FRAME GENERATION", "GENERACIÓN DE FOTOGRAMAS", "GÉNÉRATION D'IMAGES", "FRAME-GENERIERUNG", "GENERAZIONE FOTOGRAMMI"]
+
+  [[page.row]]
+  id = "counter"
+  kind = "choice"
+  setting = "backbreaker.perf_overlay"
+  text = ["FPS COUNTER", "CONTADOR DE FPS", "COMPTEUR D'IPS", "FPS-ANZEIGE", "CONTATORE FPS"]
+  options = [
+    { value = "off", text = "@off" },
+    { value = "minimal", text = ["MINIMAL", "MÍNIMO", "MINIMAL", "MINIMAL", "MINIMO"] },
+    { value = "detailed", text = ["DETAILED", "DETALLADO", "DÉTAILLÉ", "DETAILLIERT", "DETTAGLIATO"] },
+    { value = "full", text = ["FULL", "COMPLETO", "COMPLET", "VOLLSTÄNDIG", "COMPLETO"] },
+  ]
+
+  [[page.row]]
+  id = "h_note"
+  kind = "header"
+  text = ["ABOVE 30 FPS PLAYERS MOVE IN STEPS", "POR ENCIMA DE 30 FPS LOS JUGADORES VAN A SALTOS", "AU-DELÀ DE 30 IPS LES JOUEURS SACCADENT", "ÜBER 30 FPS RUCKELN DIE SPIELER", "SOPRA 30 FPS I GIOCATORI SCATTANO"]
+
+  [[page.row]]
+  id = "reset"
+  kind = "reset"
+  text = "@reset_text"
+
+[[page]]
+id = "audio"
+text = ["AUDIO", "AUDIO", "AUDIO", "AUDIO", "AUDIO"]
+
+  [[page.row]]
+  id = "volume"
+  kind = "slider"
+  setting = "apu.gain"
+  min = 0.0
+  max = 2.0
+  step = 0.1
+  show = "percent"
+  text = ["MASTER VOLUME", "VOLUMEN GENERAL", "VOLUME GÉNÉRAL", "GESAMTLAUTSTÄRKE", "VOLUME GENERALE"]
+
+  [[page.row]]
+  id = "mute"
+  kind = "toggle"
+  setting = "apu.mute"
+  text = ["MUTE", "SILENCIAR", "COUPER LE SON", "STUMM", "MUTO"]
+
+  [[page.row]]
+  id = "mute_bg"
+  kind = "toggle"
+  setting = "apu.mute_unfocused"
+  text = ["MUTE IN BACKGROUND", "SILENCIAR EN SEGUNDO PLANO", "COUPER EN ARRIÈRE-PLAN", "IM HINTERGRUND STUMM", "MUTO IN BACKGROUND"]
+
+  [[page.row]]
+  id = "reset"
+  kind = "reset"
+  text = "@reset_text"
+
+[[page]]
+id = "controls"
+text = ["CONTROLS", "CONTROLES", "COMMANDES", "STEUERUNG", "COMANDI"]
+
+  [[page.row]]
+  id = "prompts"
+  kind = "choice"
+  setting = "backbreaker.button_prompts"
+  text = ["BUTTON PROMPTS", "ICONOS DE BOTONES", "ICÔNES DES BOUTONS", "TASTENSYMBOLE", "ICONE DEI PULSANTI"]
+  options = [
+    { value = "original", text = ["ORIGINAL", "ORIGINAL", "ORIGINAL", "ORIGINAL", "ORIGINALE"] },
+    { value = "xbox", text = "XBOX" },
+    { value = "playstation", text = "PLAYSTATION" },
+    { value = "switch", text = "SWITCH" },
+    { value = "keyboard", text = ["KEYBOARD", "TECLADO", "CLAVIER", "TASTATUR", "TASTIERA"] },
+  ]
+
+  [[page.row]]
+  id = "vibration"
+  kind = "toggle"
+  setting = "hid.vibration"
+  text = ["VIBRATION", "VIBRACIÓN", "VIBRATIONS", "VIBRATION", "VIBRAZIONE"]
+
+  [[page.row]]
+  id = "dz_left"
+  kind = "slider"
+  setting = "hid.left_stick_deadzone"
+  min = 0.0
+  max = 0.3
+  step = 0.05
+  show = "percent"
+  text = ["LEFT STICK DEADZONE", "ZONA MUERTA STICK IZQ.", "ZONE MORTE STICK GAUCHE", "TOTZONE LINKER STICK", "ZONA MORTA STICK SIN."]
+
+  [[page.row]]
+  id = "dz_right"
+  kind = "slider"
+  setting = "hid.right_stick_deadzone"
+  min = 0.0
+  max = 0.3
+  step = 0.05
+  show = "percent"
+  text = ["RIGHT STICK DEADZONE", "ZONA MUERTA STICK DER.", "ZONE MORTE STICK DROIT", "TOTZONE RECHTER STICK", "ZONA MORTA STICK DES."]
+
+  [[page.row]]
+  id = "background"
+  kind = "toggle"
+  setting = "hid.background_input"
+  text = ["INPUT IN THE BACKGROUND", "CONTROL EN SEGUNDO PLANO", "COMMANDES EN ARRIÈRE-PLAN", "EINGABE IM HINTERGRUND", "COMANDI IN BACKGROUND"]
+
+  [[page.row]]
+  id = "shared"
+  kind = "toggle"
+  setting = "hid.shared_pads"
+  text = ["ALL CONTROLLERS ARE PLAYER 1", "TODOS LOS MANDOS SON J1", "TOUTES LES MANETTES = J1", "ALLE CONTROLLER SIND S1", "TUTTI I CONTROLLER SONO G1"]
+
+  [[page.row]]
+  id = "reset"
+  kind = "reset"
+  text = "@reset_text"
+
+[[page]]
+id = "keys"
+text = ["BUTTONS AND KEYS", "BOTONES Y TECLAS", "BOUTONS ET TOUCHES", "TASTEN UND KNÖPFE", "PULSANTI E TASTI"]
+
+  [[page.row]]
+  id = "mnk"
+  kind = "toggle"
+  setting = "hid.mnk_mode"
+  text = ["KEYBOARD AND MOUSE", "TECLADO Y RATÓN", "CLAVIER ET SOURIS", "TASTATUR UND MAUS", "TASTIERA E MOUSE"]
+
+  [[page.row]]
+  id = "mouse"
+  kind = "toggle"
+  setting = "hid.mnk_mouse"
+  text = ["MOUSE MOVES THE RIGHT STICK", "EL RATÓN MUEVE EL STICK DER.", "LA SOURIS BOUGE LE STICK DROIT", "MAUS BEWEGT RECHTEN STICK", "IL MOUSE MUOVE LO STICK DES."]
+
+  [[page.row]]
+  id = "sensitivity"
+  kind = "choice"
+  setting = "hid.mnk_sensitivity"
+  text = ["MOUSE SENSITIVITY", "SENSIBILIDAD DEL RATÓN", "SENSIBILITÉ DE LA SOURIS", "MAUSEMPFINDLICHKEIT", "SENSIBILITÀ MOUSE"]
+  options = [
+    { value = "0.25", text = "0.25X" },
+    { value = "0.5", text = "0.5X" },
+    { value = "0.75", text = "0.75X" },
+    { value = "1", text = "1X" },
+    { value = "1.5", text = "1.5X" },
+    { value = "2", text = "2X" },
+    { value = "3", text = "3X" },
+    { value = "4", text = "4X" },
+  ]
+
+  [[page.row]]
+  id = "player"
+  kind = "choice"
+  setting = "hid.mnk_player"
+  text = ["KEYBOARD PLAYS AS", "EL TECLADO JUEGA COMO", "LE CLAVIER JOUE EN", "TASTATUR SPIELT ALS", "LA TASTIERA GIOCA COME"]
+  options = [
+    { value = "1", text = ["PLAYER 1", "JUGADOR 1", "JOUEUR 1", "SPIELER 1", "GIOCATORE 1"] },
+    { value = "2", text = ["PLAYER 2", "JUGADOR 2", "JOUEUR 2", "SPIELER 2", "GIOCATORE 2"] },
+  ]
+
+  [[page.row]]
+  id = "layout"
+  kind = "action"
+  action = "keyboard_layout"
+  button = "apply"
+  text = ["USE THE BACKBREAKER LAYOUT", "USAR LA DISTRIBUCIÓN BACKBREAKER", "DISPOSITION BACKBREAKER", "BACKBREAKER-BELEGUNG", "USA LO SCHEMA BACKBREAKER"]
+
+  [[page.row]]
+  id = "h_keys"
+  kind = "header"
+  text = ["KEYS (A: CHANGE, RIGHT: ADD, LEFT: CLEAR)", "TECLAS (A: CAMBIAR, DER.: AÑADIR, IZQ.: BORRAR)", "TOUCHES (A : CHANGER, DROITE : AJOUTER, GAUCHE : EFFACER)", "TASTEN (A: ÄNDERN, RECHTS: HINZU, LINKS: LÖSCHEN)", "TASTI (A: CAMBIA, DESTRA: AGGIUNGI, SINISTRA: CANCELLA)"]
+
+  [[page.row]]
+  id = "k_lu"
+  kind = "key"
+  setting = "hid.keybind_lstick_up"
+  text = ["MOVE UP", "MOVER ARRIBA", "AVANCER", "NACH OBEN", "MUOVI SU"]
+
+  [[page.row]]
+  id = "k_ld"
+  kind = "key"
+  setting = "hid.keybind_lstick_down"
+  text = ["MOVE DOWN", "MOVER ABAJO", "RECULER", "NACH UNTEN", "MUOVI GIÙ"]
+
+  [[page.row]]
+  id = "k_ll"
+  kind = "key"
+  setting = "hid.keybind_lstick_left"
+  text = ["MOVE LEFT", "MOVER IZQUIERDA", "ALLER À GAUCHE", "NACH LINKS", "MUOVI SINISTRA"]
+
+  [[page.row]]
+  id = "k_lr"
+  kind = "key"
+  setting = "hid.keybind_lstick_right"
+  text = ["MOVE RIGHT", "MOVER DERECHA", "ALLER À DROITE", "NACH RECHTS", "MUOVI DESTRA"]
+
+  [[page.row]]
+  id = "k_sprint"
+  kind = "key"
+  setting = "hid.keybind_right_trigger|hid.keybind_left_trigger"
+  text = ["SPRINT (RT / LT)", "ESPRINTAR (RT / LT)", "SPRINT (RT / LT)", "SPRINT (RT / LT)", "SCATTO (RT / LT)"]
+
+  [[page.row]]
+  id = "k_a"
+  kind = "key"
+  setting = "hid.keybind_a"
+  text = ["JUMP / HURDLE (A)", "SALTAR VALLA (A)", "SAUTER LES HAIES (A)", "SPRINGEN / HÜRDE (A)", "SALTO OSTACOLO (A)"]
+
+  [[page.row]]
+  id = "k_b"
+  kind = "key"
+  setting = "hid.keybind_b"
+  text = ["DIVE / TACKLE (B)", "PLACAR (B)", "PLAQUER (B)", "HECHTEN / TACKLEN (B)", "TUFFO / PLACCA (B)"]
+
+  [[page.row]]
+  id = "k_x"
+  kind = "key"
+  setting = "hid.keybind_x"
+  text = ["SHOULDER BARGE (X)", "EMBESTIR (X)", "CHARGER (X)", "RAMMEN (X)", "SPALLATA (X)"]
+
+  [[page.row]]
+  id = "k_y"
+  kind = "key"
+  setting = "hid.keybind_y"
+  text = ["SLIDE (Y)", "DESLIZAR (Y)", "GLISSER (Y)", "RUTSCHEN (Y)", "SCIVOLATA (Y)"]
+
+  # "a|b" = either setting, "a&b" = the key is on both (KeysOf in settings_pages.cpp).
+  [[page.row]]
+  id = "k_show"
+  kind = "key"
+  setting = "hid.keybind_left_shoulder|hid.keybind_right_shoulder"
+  text = ["SHOWBOAT (LB / RB)", "FANFARRONEAR (LB / RB)", "FRIME (LB / RB)", "ANGEBEN (LB / RB)", "ESULTANZA (LB / RB)"]
+
+  [[page.row]]
+  id = "k_super"
+  kind = "key"
+  setting = "hid.keybind_left_shoulder&hid.keybind_right_shoulder"
+  text = ["SUPER SHOWBOAT (LB + RB)", "SUPERFANFARRONEO (LB + RB)", "SUPER FRIME (LB + RB)", "SUPER-ANGEBEN (LB + RB)", "SUPERESULTANZA (LB + RB)"]
+
+  # Jukes and spins are right stick diagonals: the key is on both directions (KeysOf in settings_pages.cpp).
+  [[page.row]]
+  id = "k_jl"
+  kind = "key"
+  setting = "hid.keybind_rstick_up&left"
+  text = ["JUKE LEFT", "AMAGO IZQUIERDA", "FEINTE GAUCHE", "JUKE LINKS", "FINTA SINISTRA"]
+
+  [[page.row]]
+  id = "k_jr"
+  kind = "key"
+  setting = "hid.keybind_rstick_up&right"
+  text = ["JUKE RIGHT", "AMAGO DERECHA", "FEINTE DROITE", "JUKE RECHTS", "FINTA DESTRA"]
+
+  [[page.row]]
+  id = "k_sl"
+  kind = "key"
+  setting = "hid.keybind_rstick_down&left"
+  text = ["SPIN LEFT", "GIRO IZQUIERDA", "ROTATION GAUCHE", "DREHUNG LINKS", "GIRO SINISTRA"]
+
+  [[page.row]]
+  id = "k_sr"
+  kind = "key"
+  setting = "hid.keybind_rstick_down&right"
+  text = ["SPIN RIGHT", "GIRO DERECHA", "ROTATION DROITE", "DREHUNG RECHTS", "GIRO DESTRA"]
+
+  [[page.row]]
+  id = "k_start"
+  kind = "key"
+  setting = "hid.keybind_start"
+  text = ["PAUSE (START)", "PAUSA (START)", "PAUSE (START)", "PAUSE (START)", "PAUSA (START)"]
+
+  [[page.row]]
+  id = "k_back"
+  kind = "key"
+  setting = "hid.keybind_back"
+  text = ["BACK", "BACK", "BACK", "BACK", "BACK"]
+
+  [[page.row]]
+  id = "reset"
+  kind = "reset"
+  text = "@reset_text"
+
+[[page]]
+id = "system"
+text = ["SYSTEM", "SISTEMA", "SYSTÈME", "SYSTEM", "SISTEMA"]
+
+  [[page.row]]
+  id = "language"
+  kind = "choice"
+  setting = "kernel.user_language"
+  text = ["LANGUAGE", "IDIOMA", "LANGUE", "SPRACHE", "LINGUA"]
+  options = [
+    { value = "1", text = "ENGLISH" },
+    { value = "5", text = "ESPAÑOL" },
+    { value = "4", text = "FRANÇAIS" },
+    { value = "3", text = "DEUTSCH" },
+    { value = "6", text = "ITALIANO" },
+  ]
+
+  [[page.row]]
+  id = "theme"
+  kind = "choice"
+  setting = "backbreaker.menu_theme"
+  text = ["F1 MENU THEME", "TEMA DEL MENÚ F1", "THÈME DU MENU F1", "F1-MENÜ-DESIGN", "TEMA MENU F1"]
+  options = [
+    { value = "navy", text = ["NAVY", "AZUL MARINO", "MARINE", "MARINEBLAU", "BLU NAVY"] },
+    { value = "dark", text = ["DARK", "OSCURO", "SOMBRE", "DUNKEL", "SCURO"] },
+  ]
+
+  [[page.row]]
+  id = "reset"
+  kind = "reset"
+  text = "@reset_text"
+
+  [[page.row]]
+  id = "h_game"
+  kind = "header"
+  text = ["GAME", "JUEGO", "JEU", "SPIEL", "GIOCO"]
+
+  [[page.row]]
+  id = "restart"
+  kind = "action"
+  action = "restart"
+  button = "restart_now"
+  text = ["RESTART THE GAME", "REINICIAR EL JUEGO", "REDÉMARRER LE JEU", "SPIEL NEU STARTEN", "RIAVVIA IL GIOCO"]
+
+  [[page.row]]
+  id = "quit"
+  kind = "action"
+  action = "quit"
+  button = "quit_now"
+  text = ["QUIT TO DESKTOP", "SALIR AL ESCRITORIO", "QUITTER VERS LE BUREAU", "ZUM DESKTOP BEENDEN", "ESCI AL DESKTOP"]

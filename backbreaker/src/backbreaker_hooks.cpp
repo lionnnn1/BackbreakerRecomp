@@ -1,7 +1,6 @@
 // backbreaker - ReXGlue Recompiled Project
 //
-// Game patches (hooks on recompiled guest functions). Found by reverse engineering the loaded image
-// (see CLAUDE.md "Ultrawide / FOV"):
+// Game patches (hooks on recompiled guest functions). Found by reverse engineering the loaded image:
 //
 //   sub_82554C20  device setup: fills D3DPRESENT_PARAMETERS with a 1280x720 back buffer, stores the
 //                 screen size in a global at 0x82980BD0 and calls sub_8234F528 with the parameters in
@@ -35,6 +34,7 @@
 #include <rex/ppc/midasm.h>
 
 #include "backbreaker_settings.h"
+#include "patch_pack.h"
 #include "generated/default/backbreaker_funcs.h"
 
 REX_EXTERN(__imp__sub_8234F528);
@@ -180,6 +180,15 @@ REX_HOOK_RAW(sub_82154FA0) {
   StoreBEF(base, out + 0, m11 / g_render_aspect.load());
 }
 
+// The main menu's ACHIEVEMENTS entry: sub_8289B540 = XShowAchievementsUI(player). 0 = the screen is shown.
+void ShowAchievements();  // main.cpp
+REX_HOOK_RAW(sub_8289B540) {
+  (void)base;
+  REXLOG_INFO("backbreaker: achievements screen asked for by player {}", ctx.r3.u32 + 1);
+  ShowAchievements();
+  ctx.r3.u64 = 0;
+}
+
 REX_MIDASM_HOOK(KeepStandardTargets, (PPCRegister& width)) {
   if (width.u32 > 1280 && Widened()) {
     width.u64 = 1280;
@@ -253,6 +262,53 @@ REX_HOOK_RAW(sub_82555788) {
   }
 }
 
+// sub_823432E8(device r3, RECT* r4) = SetScissorRect (left, top, right, bottom ints in render-target
+// pixels; stored packed y<<16|x at device+0x28C4/+0x28C8). The menus clip lists and text with it
+// (a chooser shows only its current entry). When the 2D layer is centred, the clip rectangle must be
+// squeezed the same way or neighbouring entries and clipped text spill out ("outside the box").
+REX_EXTERN(__imp__sub_823432E8);
+REX_HOOK_RAW(sub_823432E8) {
+  static const bool off = std::getenv("BB_NOUICENTER") != nullptr;
+  const u32 device = ctx.r3.u32;
+  const u32 rect = ctx.r4.u32;
+  const bool render_thread = ctx.r13.u32 == g_render_thread.load();
+  bool changed = false;
+  u32 left = 0, right = 0;
+  if (Widened() && !off && rect && render_thread && device == g_device.load()) {
+    const float rt_width = LoadBEF(base, device + 0x3220), rt_height = LoadBEF(base, device + 0x3224);
+    left = LoadBE32(base, rect);
+    right = LoadBE32(base, rect + 8);
+    const int l = static_cast<int>(left), r = static_cast<int>(right);
+    const bool screen_target = rt_width >= 1279.0f && rt_width <= 1281.0f && rt_height >= 719.0f && rt_height <= 721.0f;
+    if (std::getenv("BB_UILOG")) {
+      static std::mutex mutex;
+      static std::set<std::tuple<int, int, int, int>> seen;
+      std::lock_guard lock(mutex);
+      const int t = static_cast<int>(LoadBE32(base, rect + 4)), b = static_cast<int>(LoadBE32(base, rect + 12));
+      if (seen.size() < 300 && seen.insert({l, t, r, b}).second)
+        REXLOG_INFO("backbreaker: scissor {},{} - {},{} in {}x{} from {:08X}", l, t, r, b, rt_width, rt_height,
+                    static_cast<u32>(ctx.lr));
+    }
+    if (screen_target && !(l <= 0 && r >= 1280)) {
+      const double k = kWide / g_render_aspect.load();
+      StoreBE32(base, rect, static_cast<u32>(static_cast<int>(std::floor(640.0 + (l - 640) * k))));
+      StoreBE32(base, rect + 8, static_cast<u32>(static_cast<int>(std::ceil(640.0 + (r - 640) * k))));
+      changed = true;
+    }
+  }
+  __imp__sub_823432E8(ctx, base);
+  if (changed) {
+    // The RECT belongs to the caller: put it back. The device also keeps a copy (+12852: left, top,
+    // right, bottom) that the game reads back and sets again (sub_82146284 -> ...62AC): keep the
+    // game's own numbers there too, or the second set squeezes twice. Only the packed hardware
+    // fields (+0x28C4/+0x28C8) hold the centred rectangle.
+    StoreBE32(base, rect, left);
+    StoreBE32(base, rect + 8, right);
+    StoreBE32(base, device + 12852, left);
+    StoreBE32(base, device + 12860, right);
+  }
+}
+
 REX_EXTERN(__imp__sub_82551FC8);
 REX_EXTERN(__imp__sub_82552438);
 REX_EXTERN(__imp__sub_82555378);
@@ -268,11 +324,54 @@ REX_HOOK_RAW(sub_82552438) {
   __imp__sub_82552438(ctx, base);
   RestoreUiMatrix(base);
 }
+// sub_82555C70(r3 = texture, r4 = owner, r5 = path, ...) loads a TGA image; texture +4 / +8 = width /
+// height, which menus use as the size to draw it at. Our button images have more pixels than the game's
+// own: give the original size (the picture on the GPU keeps all its pixels).
+namespace {
+std::vector<std::string>& SharpImages() {
+  static std::vector<std::string> names;
+  return names;
+}
+int g_image_sharpness = 1;
+std::string PlainPath(std::string path) {
+  for (char& c : path) c = c == '/' ? '\\' : static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return path;
+}
+}  // namespace
+void SetSharpImages(std::vector<std::string> names, int sharpness) {
+  g_image_sharpness = sharpness;
+  for (std::string& name : names) name = PlainPath(std::move(name));
+  SharpImages() = std::move(names);
+}
+REX_EXTERN(__imp__sub_82555C70);
+REX_HOOK_RAW(sub_82555C70) {
+  const u32 texture = ctx.r3.u32;
+  const std::string path = ctx.r5.u32 ? PlainPath(reinterpret_cast<const char*>(base + ctx.r5.u32)) : std::string();
+  __imp__sub_82555C70(ctx, base);
+  for (const std::string& name : SharpImages()) {
+    if (!path.ends_with(name)) continue;
+    for (const u32 at : {texture + 4, texture + 8}) {
+      const u32 size = LoadBE32(base, at) / g_image_sharpness;
+      StoreBE32(base, at, size);
+    }
+    break;
+  }
+}
+// The player select / edit screen renders its 3D players into one wide picture (sub_821AE530, made
+// for the 16:9 layout) and sub_82175DE0 draws that picture over the menu. It spans the layout like a
+// background does, but it must be centred with the boxes around it, or the players get stretched.
+thread_local bool g_player_picture = false;
+REX_EXTERN(__imp__sub_82175DE0);
+REX_HOOK_RAW(sub_82175DE0) {
+  g_player_picture = true;
+  __imp__sub_82175DE0(ctx, base);
+  g_player_picture = false;
+}
 // sub_82555378(..., f1 = x0, f2 = y0, f3 = x1, f4 = y1) in 1280x720 layout units.
 REX_HOOK_RAW(sub_82555378) {
   g_draw_kind = 'C';
   g_draw_caller = static_cast<u32>(ctx.lr);
-  g_ui_full_width = ctx.f1.f64 <= 0.5 && ctx.f3.f64 >= 1279.0;
+  g_ui_full_width = !g_player_picture && ctx.f1.f64 <= 0.5 && ctx.f3.f64 >= 1279.0;
   if (std::getenv("BB_DEVDUMP") && g_device.load()) {
     // Developer: dump the device struct once for a texture-sized rect and once for a full-screen one.
     static std::atomic<int> dumped{0};
@@ -662,4 +761,38 @@ void CameraDraw(PPCContext& ctx, u8* base) {
   if (std::memcmp(after, blended, sizeof(after)) == 0) {
     WriteMatrix(base, kCamera + 64, state.truth);
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Menu input. Every frame the game sends a short queue of menu events (entries of 8 bytes [event][kind]
+// at 0x82CCC968, count at 0x82CCCA90; gameplay does not use it). Event +8 = input: 0-3 = d-pad up, down,
+// left, right, 16-19 = left stick up, down, left, right. A key bound to both the d-pad and the left stick
+// (arrow keys for moving and for menus) sends both at once and the menu moved two rows: send one.
+REX_EXTERN(__imp__sub_82527AC0);
+void MenuMouseFrame(PPCContext& ctx, u8* base);  // menu_mouse.cpp: adds events for mouse clicks
+float MenuRenderAspect() { return g_render_aspect.load(); }
+
+REX_HOOK_RAW(sub_82527AC0) {
+  constexpr u32 kQueue = 0x82CCC968, kCount = 0x82CCCA90;
+  MenuMouseFrame(ctx, base);
+  const u32 count = LoadBE32(base, kCount);
+  if (count > 1 && count <= 16) {
+    auto word = [&](u32 entry, u32 offset) { return LoadBE32(base, LoadBE32(base, kQueue + 8 * entry) + offset); };
+    u32 kept = 0;
+    for (u32 i = 0; i < count; ++i) {
+      const u32 input = word(i, 8);
+      bool twin = false;
+      for (u32 j = 0; j < count && input >= 16 && input <= 19 && !twin; ++j) {
+        twin = word(j, 8) == input - 16 && word(j, 0) == word(i, 0) && word(j, 4) == word(i, 4);  // +0, +4 = the pad
+      }
+      if (twin) continue;
+      if (kept != i) {
+        StoreBE32(base, kQueue + 8 * kept, LoadBE32(base, kQueue + 8 * i));
+        StoreBE32(base, kQueue + 8 * kept + 4, LoadBE32(base, kQueue + 8 * i + 4));
+      }
+      ++kept;
+    }
+    StoreBE32(base, kCount, kept);
+  }
+  __imp__sub_82527AC0(ctx, base);
 }

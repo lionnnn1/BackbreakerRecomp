@@ -24,8 +24,9 @@ set(_inc "-D_CRT_SECURE_NO_WARNINGS -idirafter ${XWIN_DIR}/crt/include -idirafte
 # (Box64 in GameNative/Winlator) build with -DBB_WIN_MARCH=x86-64-v2: SSE translates much better.
 # (The black-field bug once blamed on v2 was the async shader cache, not the CPU target.)
 set(BB_WIN_MARCH "x86-64-v3" CACHE STRING "CPU target for the Windows build")
-set(CMAKE_C_FLAGS_INIT "-march=${BB_WIN_MARCH} ${_inc}")
-set(CMAKE_CXX_FLAGS_INIT "-march=${BB_WIN_MARCH} ${_inc}")
+# The prefix map keeps the folders of the build PC out of the programs (__FILE__).
+set(CMAKE_C_FLAGS_INIT "-march=${BB_WIN_MARCH} -ffile-prefix-map=${_bb_root}/= ${_inc}")
+set(CMAKE_CXX_FLAGS_INIT "-march=${BB_WIN_MARCH} -ffile-prefix-map=${_bb_root}/= ${_inc}")
 set(CMAKE_RC_FLAGS_INIT "-I ${XWIN_DIR}/sdk/include/um -I ${XWIN_DIR}/sdk/include/shared -I ${XWIN_DIR}/sdk/include/ucrt")
 
 set(_lib "-fuse-ld=lld -Xlinker /libpath:${XWIN_DIR}/crt/lib/x86_64 -Xlinker /libpath:${XWIN_DIR}/sdk/lib/um/x86_64 -Xlinker /libpath:${XWIN_DIR}/sdk/lib/ucrt/x86_64")

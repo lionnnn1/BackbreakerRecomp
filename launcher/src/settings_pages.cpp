@@ -29,21 +29,108 @@ bool SameText(const std::string& a, const std::string& b) {
   return a == b;
 }
 
-const KeyBind kKeyBinds[25] = {
-    {"hid.keybind_lstick_up", "Move up (left stick)"},   {"hid.keybind_lstick_down", "Move down (left stick)"},
-    {"hid.keybind_lstick_left", "Move left (left stick)"}, {"hid.keybind_lstick_right", "Move right (left stick)"},
-    {"hid.keybind_rstick_up", "Right stick up"},          {"hid.keybind_rstick_down", "Right stick down"},
-    {"hid.keybind_rstick_left", "Right stick left"},      {"hid.keybind_rstick_right", "Right stick right"},
-    {"hid.keybind_a", "A button"},                        {"hid.keybind_b", "B button"},
-    {"hid.keybind_x", "X button"},                        {"hid.keybind_y", "Y button"},
-    {"hid.keybind_left_trigger", "Left trigger (LT)"},    {"hid.keybind_right_trigger", "Right trigger (RT)"},
-    {"hid.keybind_left_shoulder", "Left bumper (LB)"},    {"hid.keybind_right_shoulder", "Right bumper (RB)"},
-    {"hid.keybind_lstick_press", "Left stick press"},     {"hid.keybind_rstick_press", "Right stick press"},
-    {"hid.keybind_start", "Start"},                       {"hid.keybind_back", "Back"},
-    {"hid.keybind_dpad_up", "D-pad up"},                  {"hid.keybind_dpad_down", "D-pad down"},
-    {"hid.keybind_dpad_left", "D-pad left"},              {"hid.keybind_dpad_right", "D-pad right"},
-    {"hid.keybind_guide", "Guide button"},
+const KeyBind kKeyBinds[17] = {
+    {"hid.keybind_lstick_up", "Move up"},
+    {"hid.keybind_lstick_down", "Move down"},
+    {"hid.keybind_lstick_left", "Move left"},
+    {"hid.keybind_lstick_right", "Move right"},
+    {"hid.keybind_right_trigger|hid.keybind_left_trigger", "Sprint (RT / LT)"},
+    {"hid.keybind_a", "Jump / Hurdle (A)"},
+    {"hid.keybind_b", "Dive / Tackle (B)"},
+    {"hid.keybind_x", "Shoulder barge (X)"},
+    {"hid.keybind_y", "Slide (Y)"},
+    {"hid.keybind_left_shoulder|hid.keybind_right_shoulder", "Showboat (LB / RB)"},
+    {"hid.keybind_left_shoulder&hid.keybind_right_shoulder", "Super showboat (LB + RB)"},
+    {"hid.keybind_rstick_up&left", "Juke left"},
+    {"hid.keybind_rstick_up&right", "Juke right"},
+    {"hid.keybind_rstick_down&left", "Spin left"},
+    {"hid.keybind_rstick_down&right", "Spin right"},
+    {"hid.keybind_start", "Pause (Start)"},
+    {"hid.keybind_back", "Back"},
 };
+
+const std::vector<std::string>& UnlistedKeySettings() {
+  static const std::vector<std::string> kNames = {
+      "hid.keybind_lstick_press", "hid.keybind_rstick_press", "hid.keybind_dpad_up",    "hid.keybind_dpad_down",
+      "hid.keybind_dpad_left",    "hid.keybind_dpad_right",   "hid.keybind_guide"};
+  return kNames;
+}
+
+namespace {
+
+const std::string kRightStick = "hid.keybind_rstick_";
+
+std::vector<std::string> KeyList(const std::string& keys) {
+  std::vector<std::string> out;
+  for (size_t start = 0; start <= keys.size();) {
+    const size_t end = std::min(keys.find(',', start), keys.size());
+    std::string key = keys.substr(start, end - start);
+    key.erase(0, key.find_first_not_of(' '));
+    key.erase(key.find_last_not_of(' ') + 1);
+    if (!key.empty() && std::find(out.begin(), out.end(), key) == out.end()) out.push_back(key);
+    start = end + 1;
+  }
+  return out;
+}
+
+std::string JoinKeys(const std::vector<std::string>& keys) {
+  std::string out;
+  for (const std::string& key : keys) out += (out.empty() ? "" : ",") + key;
+  return out;
+}
+
+bool HasKey(const std::vector<std::string>& keys, const std::string& key) {
+  return std::find(keys.begin(), keys.end(), key) != keys.end();
+}
+
+}  // namespace
+
+std::vector<std::string> BindingSettings(const std::string& binding) {
+  const size_t at = binding.find_first_of("&|");
+  if (at == std::string::npos) return {binding};
+  const std::string second = binding.substr(at + 1);
+  return {binding.substr(0, at), second.starts_with("hid.") ? second : kRightStick + second};
+}
+
+std::string KeysOf(const GameConfig& config, const std::string& binding) {
+  const auto settings = BindingSettings(binding);
+  if (settings.size() == 1) return config.Get(binding);
+  const auto a = KeyList(config.Get(settings[0])), b = KeyList(config.Get(settings[1]));
+  std::vector<std::string> out;
+  if (binding.find('&') != std::string::npos) {
+    for (const std::string& key : a)
+      if (HasKey(b, key)) out.push_back(key);
+  } else {  // in turns, so that writing them back (KeyChanges) keeps each where it was
+    for (size_t i = 0; i < std::max(a.size(), b.size()); ++i) {
+      if (i < a.size() && !HasKey(b, a[i])) out.push_back(a[i]);
+      if (i < b.size() && !HasKey(a, b[i])) out.push_back(b[i]);
+    }
+  }
+  return JoinKeys(out);
+}
+
+std::vector<std::pair<std::string, std::string>> KeyChanges(const GameConfig& config, const std::string& binding,
+                                                            const std::string& keys) {
+  const auto settings = BindingSettings(binding);
+  if (settings.size() == 1) return {{binding, keys}};
+  std::vector<std::string> group = settings;  // the settings whose keys must not overlap by accident
+  if (binding.starts_with(kRightStick))
+    group = {kRightStick + "up", kRightStick + "down", kRightStick + "left", kRightStick + "right"};
+  const bool both = binding.find('&') != std::string::npos;
+  const auto before = KeyList(KeysOf(config, binding)), after = KeyList(keys);
+  std::vector<std::pair<std::string, std::string>> out;
+  for (const std::string& setting : group) {
+    std::vector<std::string> now;
+    if (setting == settings[0] || setting == settings[1]) {
+      for (size_t i = 0; i < after.size(); ++i)  // either: the second key goes to the second setting
+        if (both || (i == 1) == (setting == settings[1])) now.push_back(after[i]);
+    }
+    for (const std::string& key : KeyList(config.Get(setting)))
+      if (!HasKey(before, key) && !HasKey(after, key)) now.push_back(key);
+    out.emplace_back(setting, JoinKeys(now));
+  }
+  return out;
+}
 
 void LauncherSettings::Load(const std::filesystem::path& file) {
   try {
@@ -168,6 +255,39 @@ void SettingsPages::DrawFooter(const std::vector<std::pair<const char*, const ch
   DrawText(list, ImVec2(x, pos.y + S(13.0f) - ts.y * 0.5f), fsize::kSmall, theme::kTextDim, text);
 }
 
+// "< Back" and the title. True when Back was chosen.
+bool SettingsPages::DrawHeader(const char* title) {
+  ImDrawList* list = ImGui::GetWindowDrawList();
+  const ImVec2 pos(S(26.0f), S(16.0f));
+  const ImVec2 back_size = TextSize(fsize::kBody - 1.0f, "<  Back");
+  ImGui::SetCursorScreenPos(pos);
+  const bool clicked = ImGui::InvisibleButton("##back", ImVec2(back_size.x + S(12.0f), S(32.0f)));
+  DrawText(list, ImVec2(pos.x + S(4.0f), pos.y + (S(32.0f) - back_size.y) * 0.5f), fsize::kBody - 1.0f,
+           ImGui::IsItemHovered() ? theme::kText : IM_COL32(200, 210, 228, 255), "<  Back");
+  const ImVec2 ts = TextSize(fsize::kBody + 1.0f, title);
+  DrawText(list, ImVec2(S(156.0f), pos.y + (S(32.0f) - ts.y) * 0.5f), fsize::kBody + 1.0f, theme::kText, title);
+  return (clicked || g_ui.nav.back) && !Capturing();
+}
+
+bool SettingsPages::DrawAchievementsPage() {
+  if (DrawHeader("Backbreaker: Vengeance")) return true;
+  const ImVec2 size = ImGui::GetIO().DisplaySize;
+  ImDrawList* list = ImGui::GetWindowDrawList();
+  const float width = std::min(size.x - S(60.0f), S(1080.0f)), left = (size.x - width) * 0.5f;
+  const ImVec2 panel_min(left, S(63.0f)), panel_max(left + width, size.y - S(72.0f));
+  list->AddRectFilled(panel_min, panel_max, theme::kPanel, S(22.0f));
+  list->AddRect(panel_min, panel_max, theme::kPanelBorder, S(22.0f), 0, std::max(1.0f, S(1.0f)));
+  DrawText(list, ImVec2(panel_min.x + S(44.0f), panel_min.y + S(22.0f)), fsize::kTitle, theme::kText, "Achievements");
+  const float top = panel_min.y + S(78.0f);
+  ImGui::SetCursorScreenPos(ImVec2(panel_min.x + S(40.0f), top));
+  constexpr int kTab = 10;
+  rows_[kTab].Begin("rows", &focus_[kTab], ImVec2(width - S(80.0f), panel_max.y - S(22.0f) - top));
+  DrawAchievementRows(rows_[kTab]);
+  rows_[kTab].End();
+  DrawFooter({{"Up", ""}, {"Down", "Scroll"}, {host_.HasController() ? "B" : "Esc", "Back to game"}});
+  return false;
+}
+
 bool SettingsPages::Draw(const char* title) {
   if (!lists_loaded_) {
     monitors_ = host_.Monitors();
@@ -178,19 +298,7 @@ bool SettingsPages::Draw(const char* title) {
     launcher_settings_.Load(host_.LauncherSettingsFile());
     launcher_settings_loaded_ = true;
   }
-  // Header: "< Back" and the title.
-  {
-    ImDrawList* list = ImGui::GetWindowDrawList();
-    const ImVec2 pos(S(26.0f), S(16.0f));
-    const ImVec2 back_size = TextSize(fsize::kBody - 1.0f, "<  Back");
-    ImGui::SetCursorScreenPos(pos);
-    const bool clicked = ImGui::InvisibleButton("##back", ImVec2(back_size.x + S(12.0f), S(32.0f)));
-    DrawText(list, ImVec2(pos.x + S(4.0f), pos.y + (S(32.0f) - back_size.y) * 0.5f), fsize::kBody - 1.0f,
-             ImGui::IsItemHovered() ? theme::kText : IM_COL32(200, 210, 228, 255), "<  Back");
-    const ImVec2 ts = TextSize(fsize::kBody + 1.0f, title);
-    DrawText(list, ImVec2(S(156.0f), pos.y + (S(32.0f) - ts.y) * 0.5f), fsize::kBody + 1.0f, theme::kText, title);
-    if ((clicked || g_ui.nav.back) && !Capturing()) return true;
-  }
+  if (DrawHeader(title)) return true;
   const std::vector<std::string>& tabs = Tabs();
   const int tab_count = static_cast<int>(tabs.size());
   if (g_ui.nav.tab_prev) tab_ = (tab_ + tab_count - 1) % tab_count;
@@ -518,15 +626,15 @@ void SettingsPages::DrawControlsRows(RowList& rows) {
 // RS up-left/up-right juke, RS down-left/down-right spin). One key on two stick directions gives a
 // diagonal, so Q/E juke and Z/X spin. The mouse does not move the right stick here (mouse wobble
 // would trigger jukes); the buttons are used instead.
-void SettingsPages::ApplySimpleKeyboardLayout() {
-  static const std::pair<const char*, const char*> kLayout[] = {
+const std::vector<std::pair<const char*, const char*>>& SimpleKeyboardLayout() {
+  static const std::vector<std::pair<const char*, const char*>> kLayout = {
       {"hid.keybind_lstick_up", "W"},           {"hid.keybind_lstick_down", "S"},
       {"hid.keybind_lstick_left", "A"},         {"hid.keybind_lstick_right", "D"},
       {"hid.keybind_right_trigger", "Shift"},   {"hid.keybind_left_trigger", "G"},
       {"hid.keybind_a", "Space,Return"},        {"hid.keybind_x", "LMB,R"},
       {"hid.keybind_b", "RMB,F,Backspace"},     {"hid.keybind_y", "C,Control"},
       {"hid.keybind_left_shoulder", "1,3"},     {"hid.keybind_right_shoulder", "2,3"},
-      {"hid.keybind_rstick_up", "T,Q,E"},       {"hid.keybind_rstick_down", "B,Z,X"},
+      {"hid.keybind_rstick_up", "Q,E"},         {"hid.keybind_rstick_down", "Z,X"},
       {"hid.keybind_rstick_left", "Q,Z"},       {"hid.keybind_rstick_right", "E,X"},
       {"hid.keybind_start", "Escape,Tab"},      {"hid.keybind_back", "V"},
       {"hid.keybind_dpad_up", "Up"},            {"hid.keybind_dpad_down", "Down"},
@@ -535,9 +643,18 @@ void SettingsPages::ApplySimpleKeyboardLayout() {
       {"hid.keybind_guide", ""},
       {"hid.mnk_mode", "true"},                 {"hid.mnk_mouse", "false"},
   };
-  for (const auto& [name, value] : kLayout) config_.Set(name, value);
+  return kLayout;
+}
+
+void SettingsPages::ApplySimpleKeyboardLayout() {
+  for (const auto& [name, value] : SimpleKeyboardLayout()) config_.Set(name, value);
   Save();
   SetStatus("Backbreaker keyboard layout set");
+}
+
+void SettingsPages::SetKeys(const char* binding, const std::string& keys) {
+  for (const auto& [name, value] : KeyChanges(config_, binding, keys)) config_.Set(name, value);
+  Save();
 }
 
 void SettingsPages::FinishCapture(const std::string& key_name) {
@@ -545,11 +662,10 @@ void SettingsPages::FinishCapture(const std::string& key_name) {
   error_.clear();
   std::string value = key_name;
   if (capture_add_) {
-    const std::string current = config_.Get(capture_);
+    const std::string current = KeysOf(config_, capture_);
     if (!current.empty()) value = current + "," + key_name;
   }
-  config_.Set(capture_, value);
-  Save();
+  SetKeys(capture_, value);
   capture_ = nullptr;
   ignore_accept_until_ = host_.Ticks() + 200;  // the bound key must not also press the row
 }
@@ -564,7 +680,7 @@ void SettingsPages::DrawKeyboardRows(RowList& rows) {
   if (rows.Action("Simple layout", "Use Backbreaker layout",
                   "Sets keys made for this game: WASD move, Shift sprint, Space jump, left mouse or R "
                   "barge, right mouse or F tackle, C or Ctrl slide, Q/E juke left/right, Z/X spin "
-                  "left/right, T/B right stick up/down, 1 or 2 showboat, 3 super showboat, Esc pause, arrow "
+                  "left/right, 1 or 2 showboat, 3 super showboat, Esc pause, arrow "
                   "keys in menus, Enter confirm, Backspace back. Turns keyboard play on and mouse-look off. "
                   "Each key can still be changed below.") &&
       !Capturing()) {
@@ -583,7 +699,7 @@ void SettingsPages::DrawKeyboardRows(RowList& rows) {
   const bool waiting_any = capture_ != nullptr;
   for (const KeyBind& bind : kKeyBinds) {
     const bool waiting = capture_ == bind.setting;
-    std::string keys = config_.Get(bind.setting);
+    std::string keys = KeysOf(config_, bind.setting);
     if (keys.empty()) keys = "(none)";
     for (char& c : keys)
       if (c == ',') c = '/';
@@ -600,14 +716,15 @@ void SettingsPages::DrawKeyboardRows(RowList& rows) {
         capture_ = bind.setting;
         capture_add_ = true;
       } else if (g_ui.nav.left) {
-        config_.Set(bind.setting, "");
-        Save();
+        SetKeys(bind.setting, "");
       }
     }
   }
   if (rows.Action("Restore defaults", "Reset keys", "Puts every key binding back to the original layout.") &&
       !waiting_any) {
-    for (const KeyBind& bind : kKeyBinds) config_.Set(bind.setting, DefaultOf(bind.setting));
+    for (const KeyBind& bind : kKeyBinds)
+      for (const std::string& name : BindingSettings(bind.setting)) config_.Set(name, DefaultOf(name.c_str()));
+    for (const std::string& name : UnlistedKeySettings()) config_.Set(name, DefaultOf(name.c_str()));
     ResetSettings({"hid.mnk_mode", "hid.mnk_mouse", "hid.mnk_sensitivity"}, "Keyboard settings reset");
   }
 }

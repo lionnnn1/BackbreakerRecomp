@@ -22,7 +22,7 @@ endif ()
 rexglue_project(backbreaker OUTPUT_DIR generated/default)
 
 # Host sources. src/main.cpp stays on the executable.
-set(BACKBREAKER_HOST_SOURCES src/backbreaker_hooks.cpp)
+set(BACKBREAKER_HOST_SOURCES src/backbreaker_hooks.cpp src/test_driver.cpp)
 
 # OBJECT and never STATIC, an archive drops the REX_EXPORT symbols.
 add_library(backbreaker_common OBJECT ${BACKBREAKER_HOST_SOURCES})
@@ -47,6 +47,10 @@ else ()
   set(BB_PLATFORM_SRC ${BB_LAUNCHER_SRC}/platform_posix.cpp)
 endif ()
 target_sources(backbreaker PRIVATE
+  src/pc_settings.cpp
+  src/menu_mouse.cpp
+  src/patch_pack.cpp
+  ${BB_LAUNCHER_SRC}/key_names.cpp
   ${BB_LAUNCHER_SRC}/settings_pages.cpp
   ${BB_LAUNCHER_SRC}/widgets.cpp
   ${BB_LAUNCHER_SRC}/game_config.cpp
@@ -57,7 +61,27 @@ target_include_directories(backbreaker PRIVATE
   ${BB_LAUNCHER_SRC}
   ${BB_SDK_SRC}/thirdparty/tomlplusplus/include
   ${BB_SDK_SRC}/thirdparty/Vulkan-Headers/include)
-target_compile_definitions(backbreaker PRIVATE BB_DEFAULT_ROOT="${BB_ROOT}")
+# Where to look when the program is not inside the project or a package. A Windows build is always packaged:
+# no folder of the build PC goes into it.
+set(BB_DEFAULT_ROOT "${BB_ROOT}")
+if (WIN32)
+  set(BB_DEFAULT_ROOT ".")
+endif ()
+target_compile_definitions(backbreaker PRIVATE BB_DEFAULT_ROOT="${BB_DEFAULT_ROOT}")
+# Files built into the program: the PC Settings pages and the font of the drawn button prompts.
+foreach (item "pc_settings.toml|EmbeddedPcSettingsSpec" "DejaVuSans-Bold.ttf|EmbeddedPromptFont")
+  string(REPLACE "|" ";" item "${item}")
+  list(GET item 0 file)
+  list(GET item 1 function)
+  add_custom_command(
+    OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${function}.cpp"
+    COMMAND "${CMAKE_COMMAND}" "-DIN=${CMAKE_CURRENT_SOURCE_DIR}/resources/${file}"
+            "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/${function}.cpp" "-DFUNC=${function}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed.cmake"
+    DEPENDS "resources/${file}" cmake/embed.cmake
+    VERBATIM)
+  target_sources(backbreaker PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/${function}.cpp")
+endforeach ()
 # The SDK's own SDL3 (already shipped next to the game): pads, PNG icons, ticks for the menu.
 if (TARGET SDL3::SDL3-shared)
   target_link_libraries(backbreaker PRIVATE SDL3::SDL3-shared)

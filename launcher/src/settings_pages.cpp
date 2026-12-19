@@ -621,28 +621,20 @@ void SettingsPages::DrawControlsRows(RowList& rows) {
 
 // ---- Keyboard ---------------------------------------------------------------------------------
 
-// The simple keyboard layout designed for Backbreaker's moves (from the in-game controls screen:
-// LS move, RT sprint, A jump, X barge, B tackle, Y slide, LB/RB showboat, LB+RB super showboat,
-// RS up-left/up-right juke, RS down-left/down-right spin). One key on two stick directions gives a
-// diagonal, so Q/E juke and Z/X spin. The mouse does not move the right stick here (mouse wobble
-// would trigger jukes); the buttons are used instead.
-const std::vector<std::pair<const char*, const char*>>& SimpleKeyboardLayout() {
-  static const std::vector<std::pair<const char*, const char*>> kLayout = {
-      {"hid.keybind_lstick_up", "W"},           {"hid.keybind_lstick_down", "S"},
-      {"hid.keybind_lstick_left", "A"},         {"hid.keybind_lstick_right", "D"},
-      {"hid.keybind_right_trigger", "Shift"},   {"hid.keybind_left_trigger", "G"},
-      {"hid.keybind_a", "Space,Return"},        {"hid.keybind_x", "LMB,R"},
-      {"hid.keybind_b", "RMB,F,Backspace"},     {"hid.keybind_y", "C,Control"},
-      {"hid.keybind_left_shoulder", "1,3"},     {"hid.keybind_right_shoulder", "2,3"},
-      {"hid.keybind_rstick_up", "Q,E"},         {"hid.keybind_rstick_down", "Z,X"},
-      {"hid.keybind_rstick_left", "Q,Z"},       {"hid.keybind_rstick_right", "E,X"},
-      {"hid.keybind_start", "Escape,Tab"},      {"hid.keybind_back", "V"},
-      {"hid.keybind_dpad_up", "Up"},            {"hid.keybind_dpad_down", "Down"},
-      {"hid.keybind_dpad_left", "Left"},        {"hid.keybind_dpad_right", "Right"},
-      {"hid.keybind_lstick_press", ""},         {"hid.keybind_rstick_press", ""},
-      {"hid.keybind_guide", ""},
-      {"hid.mnk_mode", "true"},                 {"hid.mnk_mouse", "false"},
-  };
+// The keyboard layout for Backbreaker's moves: the game's own key defaults (game_config.cpp, the same
+// values the game starts with and PC SETTINGS "Reset" gives), plus keyboard play on and mouse-look off.
+// The mouse does not move the right stick here (mouse wobble would trigger jukes).
+const std::vector<std::pair<std::string, std::string>>& SimpleKeyboardLayout() {
+  static const std::vector<std::pair<std::string, std::string>> kLayout = [] {
+    std::vector<std::pair<std::string, std::string>> out;
+    const GameConfig defaults{std::filesystem::path()};
+    for (const std::string& name : GameConfig::KnownNames()) {
+      if (name.rfind("hid.keybind_", 0) == 0) out.emplace_back(name, defaults.Get(name));
+    }
+    out.emplace_back("hid.mnk_mode", "true");
+    out.emplace_back("hid.mnk_mouse", "false");
+    return out;
+  }();
   return kLayout;
 }
 
@@ -678,11 +670,9 @@ void SettingsPages::CancelCapture() {
 
 void SettingsPages::DrawKeyboardRows(RowList& rows) {
   if (rows.Action("Simple layout", "Use Backbreaker layout",
-                  "Sets keys made for this game: WASD move, Shift sprint, Space jump, left mouse or R "
-                  "barge, right mouse or F tackle, C or Ctrl slide, Q/E juke left/right, Z/X spin "
-                  "left/right, 1 or 2 showboat, 3 super showboat, Esc pause, arrow "
-                  "keys in menus, Enter confirm, Backspace back. Turns keyboard play on and mouse-look off. "
-                  "Each key can still be changed below.") &&
+                  "Sets the keys made for this game: WASD move, Shift sprint, Space jump, F tackle, R barge, C slide, "
+                  "mouse buttons 4 and 5 showboat, 4 or middle mouse super showboat, 1 and 3 juke, Q and E spin, "
+                  "X or Return pause, Z or Tab back. Turns keyboard play on and mouse-look off. Each key can still be changed below.") &&
       !Capturing()) {
     ApplySimpleKeyboardLayout();
   }

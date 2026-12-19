@@ -45,7 +45,7 @@ std::string KeysOf(const GameConfig& config, const std::string& binding);
 std::vector<std::pair<std::string, std::string>> KeyChanges(const GameConfig& config, const std::string& binding,
                                                             const std::string& keys);
 // The keyboard layout designed for Backbreaker (launcher Keyboard page, in-game PC SETTINGS).
-const std::vector<std::pair<const char*, const char*>>& SimpleKeyboardLayout();
+const std::vector<std::pair<std::string, std::string>>& SimpleKeyboardLayout();
 
 // The launcher's own settings (launcher.toml): not read by the game.
 struct LauncherSettings {

@@ -52,6 +52,7 @@
 #include <rex/ui/ui_system.h>
 
 #include "backbreaker_settings.h"
+#include "game_config.h"
 #include "platform.h"
 #include "settings_pages.h"
 #include "generated/default/backbreaker_init.h"
@@ -957,6 +958,13 @@ class BackbreakerApp : public rex::app::TitleApp {
     auto title = [&settings](const char* name, const char* value) {
       (void)settings.SetText(rex::SettingLayer::kTitle, name, value);
     };
+    // Keyboard keys: the same defaults the launcher and PC SETTINGS use (game_config.cpp). A saved key wins.
+    {
+      const GameConfig defaults{std::filesystem::path()};
+      for (const std::string& name : GameConfig::KnownNames()) {
+        if (name.rfind("hid.keybind_", 0) == 0) title(name.c_str(), defaults.Get(name).c_str());
+      }
+    }
     // Render-to-texture results are read back by the game; without this many textures are missing.
     title("gpu.xenos.readback_resolve", "fast");
     // The retail XBLA package is the full game; without a license mask it behaves like a trial.

@@ -7,8 +7,8 @@
     {
       "id": "game",
       "label": "Your Backbreaker: Vengeance Xbox Live Arcade package (title ID 58410B39)",
-      "help": "The file inside 58410B39/000D0000 from your own Xbox 360, or a folder of its extracted files (with default.xex). The original version, without a title update.",
-      "formats": [{ "type": "file" }, { "type": "folder" }],
+      "help": "The .zip from your own Xbox 360 copy (or an .iso disc image), the package file inside 58410B39/000D0000, or a folder of extracted files (with default.xex). The original version, without a title update.",
+      "formats": [{ "type": "file", "extensions": ["zip", "iso", "7z", "rar"] }, { "type": "file" }, { "type": "folder" }],
       "check": { "ids": ["58410B39"] }
     }
   ],

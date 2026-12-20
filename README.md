@@ -103,14 +103,22 @@ To build it yourself instead, see [Building](#building).
 
 The game never connects to Xbox Live or any other online service.
 
-## Upcoming
+## Roadmap
 
-Planned, roughly from easier to harder. These are plans, not promises.
+Each version, with the work in it. Ticked versions are released. These are plans, not promises.
 
-- **0.3: automatic button icons.** Switch between keyboard/mouse and controller icons as you play.
-- **0.4: online play and leaderboards.** Replace Xbox Live: peer-to-peer matches with friend codes and invites, and
+- [x] **0.1: first release.** The game runs natively on Linux and Windows: the launcher installs the game from your own
+  files, the in-game F1 menu, 21:9 and field of view, fixed textures, audio and trial prompt, button icons from your
+  own files, achievements and split-screen settings, and the AppImage and Windows packages.
+- [x] **0.2: PC Settings in the game.** Seven settings pages from the title screen and the pause menu, rebinding of
+  keys and buttons, mouse in the menus, achievements from the main menu, sharper icons, and the start-up hang fixed.
+- [x] **0.2.1: RecompLauncher support.** Install and run the game from RecompLauncher.
+- [x] **0.2.2: keyboard defaults** taken from the in-game controls screen.
+- [x] **0.3: automatic button icons.** Keyboard and controller icons switch as you play, and controller icons follow
+  the kind of pad (Xbox, PlayStation or Switch).
+- [ ] **0.4: online play and leaderboards.** Replace Xbox Live: peer-to-peer matches with friend codes and invites, and
   the game's challenge leaderboards.
-- **0.5: new Vulkan renderer.** Replace the Xbox 360 graphics emulation, for better speed, more platforms and smoother
+- [ ] **0.5: new Vulkan renderer.** Replace the Xbox 360 graphics emulation, for better speed, more platforms and smoother
   player animation above 30 fps.
 
 ## Known limitations

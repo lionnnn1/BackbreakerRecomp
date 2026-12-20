@@ -120,18 +120,6 @@
       "defaults": { "backbreaker/perf_overlay": "'off'" }
     },
     {
-      "id": "prompts", "label": "Button Icons", "group": "Controls",
-      "help": "The icons the game shows for its buttons. Keyboard shows your own keys.",
-      "choices": [
-        { "label": "Original", "set": { "backbreaker/button_prompts": "'original'" } },
-        { "label": "Xbox", "set": { "backbreaker/button_prompts": "'xbox'" } },
-        { "label": "PlayStation", "set": { "backbreaker/button_prompts": "'playstation'" } },
-        { "label": "Switch", "set": { "backbreaker/button_prompts": "'switch'" } },
-        { "label": "Keyboard", "set": { "backbreaker/button_prompts": "'keyboard'" } }
-      ],
-      "defaults": { "backbreaker/button_prompts": "'original'" }
-    },
-    {
       "id": "keyboard", "label": "Keyboard and Mouse", "group": "Controls",
       "help": "Play with the keyboard and mouse. Change the keys in the game: Help & Options, PC Settings.",
       "choices": [

@@ -38,7 +38,7 @@ using Bytes = std::string;
 using Files = std::map<std::string, Bytes>;  // archive name -> contents
 
 // Raise when the output of this file changes, so that packs already on disk are rebuilt.
-constexpr int kBuilderVersion = 5;
+constexpr int kBuilderVersion = 7;
 
 [[noreturn]] void Fail(const std::string& what) { throw std::runtime_error(what); }
 
@@ -866,6 +866,13 @@ void BuildPrompts(const std::string& set, const Style& style, Archive& archive, 
   }
 }
 
+// The device version of an image name: the same folder with the device folder ("kb\\", "ps\\", "sw\\")
+// before the file name.
+std::string VariantName(const std::string& name, const std::string& folder) {
+  const size_t slash = name.rfind('\\');
+  return name.substr(0, slash + 1) + folder + name.substr(slash + 1);
+}
+
 // ---------------------------------------------------------------------------------------------
 // XML (the game's XUI scenes: elements, attributes, text; no comments, CDATA or namespaces)
 
@@ -1426,7 +1433,7 @@ std::string Fingerprint(const std::string& set, const fs::path& game_dir, const 
   mix(std::to_string(sharpness));
   mix(EmbeddedPcSettingsSpec());
   mix(std::to_string(fs::file_size(game_dir / "packedfilesx360" / "PackedOutputX360.pkd", ec)));
-  if (set == "keyboard") {
+  if (set == "keyboard" || set == "auto") {
     for (const auto& [setting, keys] : binds) mix(setting), mix(keys);
     mix(mouse ? "mouse" : "");
   }
@@ -1442,7 +1449,7 @@ bool BuildPatchPack(const std::string& set, const fs::path& out_dir, const fs::p
   built = false;
   g_sharp = std::clamp(sharpness, 1, 4);
   try {
-    static const std::set<std::string> kSets = {"original", "xbox", "playstation", "switch", "keyboard"};
+    static const std::set<std::string> kSets = {"original", "xbox", "playstation", "switch", "keyboard", "auto"};
     if (!kSets.contains(set)) Fail("unknown button prompt set");
     std::map<std::string, std::string> binds;
     bool mouse = false;
@@ -1457,7 +1464,21 @@ bool BuildPatchPack(const std::string& set, const fs::path& out_dir, const fs::p
     Archive archive(game_dir);
     Files files;
     BuildPcSettings(archive, files);
-    if (set != "original") BuildPrompts(set, Style(set, binds, mouse), archive, files);
+    if (set == "auto") {
+      // Automatic: the Xbox pictures under the game's own names, and the keyboard, PlayStation and Switch
+      // pictures under the same names in the folders kb\, ps\ and sw\ (the game shows the one for the device
+      // used last, see prompt_devices.cpp).
+      BuildPrompts("xbox", Style("xbox", binds, mouse), archive, files);
+      const std::pair<const char*, const char*> variants[] = {
+          {"keyboard", "kb\\"}, {"playstation", "ps\\"}, {"switch", "sw\\"}};
+      for (const auto& [set_name, folder] : variants) {
+        Files pictures;
+        BuildPrompts(set_name, Style(set_name, binds, mouse), archive, pictures);
+        for (const auto& [name, data] : pictures) files[VariantName(name, folder)] = data;
+      }
+    } else if (set != "original") {
+      BuildPrompts(set, Style(set, binds, mouse), archive, files);
+    }
     fs::create_directories(out_dir);
     fs::remove(stamp, ec);
     WritePack(out_dir, files);

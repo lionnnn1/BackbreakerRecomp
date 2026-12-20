@@ -91,8 +91,9 @@ To build it yourself instead, see [Building](#building).
   the game allows it (the rest apply after a restart, which the menu offers). Keyboard, mouse or controller.
 - **Native look by default**: 720p, 30 fps, no forced filtering, as on the console. Everything else is optional.
 - **Ultrawide** (21:9, 32:9) with the 2D layer kept centred, and a field-of-view setting.
-- **Button prompts**: original, modern Xbox, PlayStation, Switch, or your own keyboard keys, drawn at your render
-  resolution.
+- **Button prompts** follow the device you used last: your keyboard keys (from the Keyboard page), or the controller
+  pictures for the kind of pad you use (Xbox, PlayStation or Switch). They switch while you play, in menus and
+  match screens, drawn at your render resolution.
 - **Keyboard and mouse** with a layout made for the game, rebinding (jukes and spins on one key each) and a mouse
   pointer in the menus; local **split-screen** for two players with
   a free choice of who uses which controller or the keyboard.

@@ -22,6 +22,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <map>
 #include <mutex>
 #include <set>
 #include <string>
@@ -35,6 +36,7 @@
 
 #include "backbreaker_settings.h"
 #include "patch_pack.h"
+#include "prompt_devices.h"
 #include "generated/default/backbreaker_funcs.h"
 
 REX_EXTERN(__imp__sub_8234F528);
@@ -344,10 +346,9 @@ void SetSharpImages(std::vector<std::string> names, int sharpness) {
   SharpImages() = std::move(names);
 }
 REX_EXTERN(__imp__sub_82555C70);
-REX_HOOK_RAW(sub_82555C70) {
-  const u32 texture = ctx.r3.u32;
-  const std::string path = ctx.r5.u32 ? PlainPath(reinterpret_cast<const char*>(base + ctx.r5.u32)) : std::string();
-  __imp__sub_82555C70(ctx, base);
+REX_EXTERN(__imp__sub_825A1DB0);
+// A picture the game draws at its pixel size is loaded at the sharpness scale: give the game its original size.
+void ScaleSharpSize(u8* base, u32 texture, const std::string& path) {
   for (const std::string& name : SharpImages()) {
     if (!path.ends_with(name)) continue;
     for (const u32 at : {texture + 4, texture + 8}) {
@@ -356,6 +357,113 @@ REX_HOOK_RAW(sub_82555C70) {
     }
     break;
   }
+}
+
+// Automatic button prompts (set "auto"). Each button picture the game loads is remembered with its texture;
+// when the device changes, every texture is loaded again with the picture of that device. The game's own
+// loader is used the way the game uses it (path mode: r7 = r8 = r9 = 0).
+struct PromptIcon {
+  u32 owner;
+  u32 type;
+  std::string name;  // lowercase, as the game names it
+};
+std::mutex g_icons_mutex;
+std::map<u32, PromptIcon> g_icons;  // texture -> picture
+// The game's allocator (used for the names) may only be called once the game runs its menus: called during the
+// start-up, it returns memory the game is still using. Set by the menu hook; until then no names are made.
+bool g_names_ready = false;
+
+// A copy of a string in guest memory, from the game's allocator. Keeps the registers r3 to r7. Returns 0 when
+// the allocator has no memory yet (early in the start-up, before the game's heap is set up): callers then skip it.
+u32 GuestString(PPCContext& ctx, u8* base, const std::string& text) {
+  static std::mutex mutex;
+  static std::map<std::string, u32> cache;
+  std::lock_guard lock(mutex);
+  if (const auto found = cache.find(text); found != cache.end()) return found->second;
+  const u32 saved[5] = {ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32};
+  ctx.r3.u32 = static_cast<u32>(text.size() + 1);
+  ctx.r4.u32 = 0x82D00000u + 12656;  // the arguments the game's loader gives this allocator
+  ctx.r5.u32 = 0x82070000u - 18252;
+  ctx.r6.u32 = 0x82070000u - 18232;
+  ctx.r7.u32 = 570;
+  __imp__sub_825A1DB0(ctx, base);
+  const u32 at = ctx.r3.u32;
+  if (at != 0) std::memcpy(base + at, text.c_str(), text.size() + 1);
+  ctx.r3.u32 = saved[0];
+  ctx.r4.u32 = saved[1];
+  ctx.r5.u32 = saved[2];
+  ctx.r6.u32 = saved[3];
+  ctx.r7.u32 = saved[4];
+  if (at != 0) cache.emplace(text, at);
+  return at;
+}
+
+// Loads a picture into a texture, the way the game does (path mode). Keeps r3 to r9.
+void LoadIcon(PPCContext& ctx, u8* base, u32 texture, const PromptIcon& icon, const std::string& name) {
+  const u32 path = GuestString(ctx, base, name);
+  if (path == 0) return;  // no memory for the name yet: the picture stays as it is
+  const u32 saved[7] = {ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32, ctx.r8.u32, ctx.r9.u32};
+  ctx.r3.u32 = texture;
+  ctx.r4.u32 = icon.owner;
+  ctx.r5.u32 = path;
+  ctx.r6.u32 = icon.type;
+  ctx.r7.u32 = 0;
+  ctx.r8.u32 = 0;
+  ctx.r9.u32 = 0;
+  __imp__sub_82555C70(ctx, base);
+  ScaleSharpSize(base, texture, icon.name);  // this call skips the hook, which does it for the game's own loads
+  ctx.r3.u32 = saved[0];
+  ctx.r4.u32 = saved[1];
+  ctx.r5.u32 = saved[2];
+  ctx.r6.u32 = saved[3];
+  ctx.r7.u32 = saved[4];
+  ctx.r8.u32 = saved[5];
+  ctx.r9.u32 = saved[6];
+}
+
+// Before the game's loader runs for a button picture: remember it, and load the picture for the device in use.
+void PromptRedirect(PPCContext& ctx, u8* base, u32 texture, const std::string& lower_path) {
+  if (!PromptHasVariants(lower_path)) return;
+  {
+    std::lock_guard lock(g_icons_mutex);
+    g_icons.try_emplace(texture, PromptIcon{ctx.r4.u32, ctx.r6.u32, lower_path});
+  }
+  if (!g_names_ready) return;
+  const std::string variant = PromptVariant(lower_path);
+  if (variant.empty()) return;  // the game's own (Xbox) picture
+  if (const u32 path = GuestString(ctx, base, variant)) ctx.r5.u32 = path;  // else the game loads its own picture
+}
+
+// Once per device change (per frame, on the menu hook): reload every remembered picture for the new device.
+void RefreshPromptIcons(PPCContext& ctx, u8* base) {
+  const bool first = !g_names_ready;  // the first menu frame: pictures loaded before it were not switched
+  g_names_ready = true;
+  if (!TakePromptDeviceChange() && !first) return;
+  std::vector<std::pair<u32, PromptIcon>> icons;
+  {
+    std::lock_guard lock(g_icons_mutex);
+    icons.assign(g_icons.begin(), g_icons.end());
+  }
+  for (const auto& [texture, icon] : icons) {
+    const std::string variant = PromptVariant(icon.name);
+    LoadIcon(ctx, base, texture, icon, variant.empty() ? icon.name : variant);
+  }
+  REXLOG_INFO("prompt icons: {} pictures for the {}", icons.size(), PromptDeviceName());
+}
+
+REX_HOOK_RAW(sub_82555C70) {
+  const u32 texture = ctx.r3.u32;
+  const std::string path = ctx.r5.u32 ? PlainPath(reinterpret_cast<const char*>(base + ctx.r5.u32)) : std::string();
+  // Automatic button prompts (set "auto"): a keyboard picture when the keyboard was used last (prompt_devices.cpp).
+  PromptRedirect(ctx, base, texture, path);
+  __imp__sub_82555C70(ctx, base);
+  // Developer (BB_PROMPTLOG=1): log the button / control images as they load, with the texture they fill.
+  static const bool prompt_log = std::getenv("BB_PROMPTLOG") != nullptr;
+  if (prompt_log && (path.find("button") != std::string::npos || path.find("control") != std::string::npos ||
+                     path.find("thumbstick") != std::string::npos || path.find("dpad") != std::string::npos)) {
+    REXLOG_INFO("prompt load: texture {:08X} path {}", texture, path);
+  }
+  ScaleSharpSize(base, texture, path);
 }
 // The player select / edit screen renders its 3D players into one wide picture (sub_821AE530, made
 // for the 16:9 layout) and sub_82175DE0 draws that picture over the menu. It spans the layout like a
@@ -774,6 +882,7 @@ float MenuRenderAspect() { return g_render_aspect.load(); }
 
 REX_HOOK_RAW(sub_82527AC0) {
   constexpr u32 kQueue = 0x82CCC968, kCount = 0x82CCCA90;
+  RefreshPromptIcons(ctx, base);
   MenuMouseFrame(ctx, base);
   const u32 count = LoadBE32(base, kCount);
   if (count > 1 && count <= 16) {

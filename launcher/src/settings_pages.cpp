@@ -597,13 +597,6 @@ void SettingsPages::DrawGameplayRows(RowList& rows) {
 }
 
 void SettingsPages::DrawControlsRows(RowList& rows) {
-  SettingChoice(rows, "Button prompts", "backbreaker.button_prompts",
-                {{"original", "Original (Xbox 360)"}, {"xbox", "Xbox (modern)"}, {"playstation", "PlayStation"},
-                 {"switch", "Switch"}, {"keyboard", "Keyboard (your keys)"}},
-                "The button icons the game shows. PlayStation shows cross, circle, square, triangle and "
-                "L1/R1/L2/R2; Switch shows its letters in the same positions (the bottom button is B). "
-                "Keyboard shows the keys you set on the Keyboard page. Built from the game's own images "
-                "when the game starts.");
   SettingToggle(rows, "Vibration", "hid.vibration", "Lets the game rumble your controller.");
   SettingToggle(rows, "Guide button to the game", "hid.guide_button",
                 "Passes the Xbox guide button on to the game. Off: the button does nothing in game.");
@@ -613,7 +606,7 @@ void SettingsPages::DrawControlsRows(RowList& rows) {
                 "Every connected controller controls player 1. Handy when a second pad should not "
                 "become player 2. Applies at the next start of the game.");
   if (rows.Action("Restore defaults", "Reset controls", "Puts the settings on this page back to the original.")) {
-    ResetSettings({"backbreaker.button_prompts", "hid.vibration", "hid.guide_button", "hid.background_input",
+    ResetSettings({"hid.vibration", "hid.guide_button", "hid.background_input",
                    "hid.shared_pads"},
                   "Control settings reset");
   }

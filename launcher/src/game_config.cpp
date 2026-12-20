@@ -38,7 +38,6 @@ constexpr Known kKnown[] = {
     {"backbreaker.perf_overlay", Type::kString, "off"},
     {"backbreaker.menu_theme", Type::kString, "navy"},
     {"backbreaker.frame_generation", Type::kBool, "false"},
-    {"backbreaker.button_prompts", Type::kString, "original"},
     {"hid.vibration", Type::kBool, "true"},
     {"hid.guide_button", Type::kBool, "false"},
     {"hid.background_input", Type::kBool, "false"},

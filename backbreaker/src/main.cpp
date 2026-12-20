@@ -18,6 +18,7 @@
 #include <sys/wait.h>
 #endif
 #include "patch_pack.h"
+#include "prompt_devices.h"
 #include "portable.h"
 #include <algorithm>
 #include <optional>
@@ -41,7 +42,6 @@
 
 #include <rex/app/title_app.h>
 #include <rex/filesystem/xdbf.h>
-#include <rex/kernel/title_runtime.h>
 #include <rex/xam/achievement_manager.h>
 #include <rex/gpu/graphics_system.h>
 #include <rex/shader_warmup.h>
@@ -900,8 +900,7 @@ bool ApplyChangedSettings(GameConfig& config, const std::vector<std::string>& ch
     if (setting.GetConstraints().mode == rex::SettingMode::kRequiresRestart) g_restart_needed = true;
     if (name == "backbreaker.perf_overlay" && g_ui_system) g_ui_system->ShowOverlay("perf", value != "off");
     // The button prompt pack (keyboard set) is built from the key bindings when the game starts.
-    if (name.rfind("hid.keybind_", 0) == 0 && GetSetting("backbreaker.button_prompts") == "keyboard")
-      g_restart_needed = true;
+    if (name.rfind("hid.keybind_", 0) == 0) g_restart_needed = true;
   }
   return ok;
 }
@@ -1018,11 +1017,12 @@ class BackbreakerApp : public rex::app::TitleApp {
     // Patch pack mounted as the title update (the game reads update:\\PatchPackedOutputX360.pkh/.pkd
     // on top of its own archive): the button prompt set plus the in-game PC Settings pages.
     {
-      std::string prompts = GetBackbreakerSettings().button_prompts.Get();
-      if (prompts.empty()) prompts = "original";
-      if (auto dir = PreparePrompts(prompts)) {
+      // Automatic: the pad icons or the keyboard icons, whichever device was used last (prompt_devices.cpp).
+      if (auto dir = PreparePrompts("auto")) {
         (void)REX_SETTINGS().SetText(rex::SettingLayer::kTitle, "title.update_root", dir->string());
-        REXLOG_INFO("backbreaker: button prompts '{}' from {}", prompts, dir->string());
+        REXLOG_INFO("backbreaker: button prompts (automatic) from {}", dir->string());
+        SetPromptPack(*dir);
+        WatchPromptDevices();
       }
     }
     SeedShaderCache();

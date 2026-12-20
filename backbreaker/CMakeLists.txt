@@ -49,6 +49,7 @@ endif ()
 target_sources(backbreaker PRIVATE
   src/pc_settings.cpp
   src/menu_mouse.cpp
+  src/prompt_devices.cpp
   src/patch_pack.cpp
   ${BB_LAUNCHER_SRC}/key_names.cpp
   ${BB_LAUNCHER_SRC}/settings_pages.cpp

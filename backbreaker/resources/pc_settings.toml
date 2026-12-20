@@ -271,19 +271,6 @@ id = "controls"
 text = ["CONTROLS", "CONTROLES", "COMMANDES", "STEUERUNG", "COMANDI"]
 
   [[page.row]]
-  id = "prompts"
-  kind = "choice"
-  setting = "backbreaker.button_prompts"
-  text = ["BUTTON PROMPTS", "ICONOS DE BOTONES", "ICÔNES DES BOUTONS", "TASTENSYMBOLE", "ICONE DEI PULSANTI"]
-  options = [
-    { value = "original", text = ["ORIGINAL", "ORIGINAL", "ORIGINAL", "ORIGINAL", "ORIGINALE"] },
-    { value = "xbox", text = "XBOX" },
-    { value = "playstation", text = "PLAYSTATION" },
-    { value = "switch", text = "SWITCH" },
-    { value = "keyboard", text = ["KEYBOARD", "TECLADO", "CLAVIER", "TASTATUR", "TASTIERA"] },
-  ]
-
-  [[page.row]]
   id = "vibration"
   kind = "toggle"
   setting = "hid.vibration"

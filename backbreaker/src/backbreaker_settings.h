@@ -23,11 +23,6 @@ class BackbreakerSettings final : public rex::SettingOwner {
               "Experimental: blend the 30 Hz gameplay camera between updates (players still step)");
   REX_SETTING(std::string, perf_overlay, "off",
               "Performance overlay in the corner: off, minimal, detailed or full");
-  REX_SETTING(std::string, button_prompts, "original",
-              "Button prompt icons: original, xbox (modern), playstation, switch or keyboard. Built from "
-              "the game's own files by the program and mounted as the title update. Applied at "
-              "the next start",
-              rex::kRequiresRestart);
   REX_SETTING(bool, frame_generation, false,
               "Frame generation with afmf-linux (AMD Fluid Motion Frames style, 2x shown frame rate). "
               "Applied at the next start",

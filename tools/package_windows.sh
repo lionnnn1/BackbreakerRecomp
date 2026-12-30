@@ -22,8 +22,8 @@ PROJ="$ROOT/backbreaker_opt"; [ -d "$PROJ" ] || PROJ="$ROOT/backbreaker"
 OUT="${1:-$ROOT/dist}"
 NAME=BackbreakerRecomp-windows-x64
 PKG="$OUT/$NAME"
-BUILD="$PROJ/out/build/win"
-LAUNCHER="$ROOT/launcher/out/build-win"
+BUILD="${BB_WIN_BUILD:-$PROJ/out/build/win}"
+LAUNCHER="${BB_WIN_LAUNCHER:-$ROOT/launcher/out/build-win}"
 SDK_BIN="${BB_WIN_SDK:-$ROOT/rexglue-sdk/out/install/win-amd64}/bin"  # the SDK the game was built with
 LAUNCHER_SDL="$ROOT/toolchains/win-sdl3/install/bin/SDL3.dll"
 # Microsoft Visual C++ runtime (redistributable files, from Microsoft's VC143.CRT redist package; see

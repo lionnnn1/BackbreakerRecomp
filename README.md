@@ -101,7 +101,8 @@ To build it yourself instead, see [Building](#building).
 - **Frame generation** (optional, Linux, with the separately installed afmf-linux layer) for a smooth 60 from 30 fps.
 - **First-start shader preparation** with a progress screen.
 
-The game never connects to Xbox Live or any other online service.
+The game never connects to Xbox Live or any other online service. The launcher's Friends page sends small messages
+between your friends' launchers, over a VPN address (see Known limitations).
 
 ## Roadmap
 
@@ -116,17 +117,22 @@ Each version, with the work in it. Ticked versions are released. These are plans
 - [x] **0.2.2: keyboard defaults** taken from the in-game controls screen.
 - [x] **0.3: automatic button icons.** Keyboard and controller icons switch as you play, and controller icons follow
   the kind of pad (Xbox, PlayStation or Switch).
-- [ ] **0.4: online play and leaderboards.** Replace Xbox Live: peer-to-peer matches with friend codes and invites, and
-  the game's challenge leaderboards.
-- [ ] **0.5: new Vulkan renderer.** Replace the Xbox 360 graphics emulation, for better speed, more platforms and smoother
-  player animation above 30 fps.
+- [x] **0.4: friends and leaderboards.** Friends over a VPN (tested with Tailscale) show who is online, and a
+  leaderboard per Tackle Alley, Vengeance and Supremacy level shows your best score next to your friends'. A lower-spec
+  Linux build (glibc 2.35, no AVX2 needed) and a Windows build with the same CPU target.
+- [ ] **0.5: online play.** Matches over the network in place of Xbox Live. Not started in the game yet.
+- [ ] **0.6 to 1.0: new Vulkan renderer.** Replace the Xbox 360 graphics emulation, for better speed, more platforms and
+  smoother player animation above 30 fps. 1.0 is the Vulkan release.
 
 ## Known limitations
 
 - Players animate at a fixed 30 Hz (the game's own tick), so above 30 fps they appear to step; 30 fps (optionally
   with frame generation) is the default and recommended.
 - The ARM64 build (Android handhelds through Termux) is experimental and does not yet reach full speed.
-- No online play (the original used Xbox Live).
+- No online play yet (the original used Xbox Live).
+- Friends and leaderboards need a VPN that puts both PCs on one private network. Tailscale is the only one tested
+  (two PCs). Radmin VPN is not detected automatically and is untested; public IP addresses are untested.
+- The 0.4 Windows build has not been run on Windows yet. Reports from Windows players are welcome.
 
 ## Building
 

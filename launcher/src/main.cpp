@@ -8,12 +8,15 @@
 #endif
 
 #include <algorithm>
+#include <chrono>
+#include <cstdint>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <array>
 #include <map>
+#include <optional>
 #include <sstream>
 #include <mutex>
 #include <toml++/toml.hpp>
@@ -33,6 +36,9 @@
 #include "key_names.h"
 #include "settings_pages.h"
 #include "widgets.h"
+#include "friends.h"
+#include "friends_store.h"
+#include "leaderboard.h"
 
 namespace {
 
@@ -187,7 +193,7 @@ std::vector<DisplayInfo> ListDisplays() {
 }
 
 
-enum class Screen { kHome, kSettings, kInstall, kPrepare };
+enum class Screen { kHome, kSettings, kInstall, kPrepare, kFriends, kLeaderboards };
 
 SDL_Window* g_window = nullptr;
 SDL_Renderer* g_renderer = nullptr;
@@ -220,13 +226,17 @@ class Launcher final : public SettingsHost {
   }
 
   bool quit() const { return quit_; }
-  // Test hook: BB_LAUNCHER_SCREEN=home|install|settings[:tab][:row]
+  // Test hook: BB_LAUNCHER_SCREEN=home|install|friends|settings[:tab][:row]
   void OpenForTest(const std::string& spec) {
     if (spec.rfind("settings", 0) == 0) {
       screen_ = Screen::kSettings;
       int t = 0, r = 0;
       std::sscanf(spec.c_str(), "settings:%d:%d", &t, &r);
       pages_.OpenTab(t, r);
+    } else if (spec == "friends") {
+      screen_ = Screen::kFriends;
+    } else if (spec == "leaderboards") {
+      screen_ = Screen::kLeaderboards;
     } else if (spec == "install") {
       screen_ = Screen::kInstall;
     } else if (spec == "prepare") {
@@ -355,6 +365,8 @@ class Launcher final : public SettingsHost {
       case Screen::kSettings: DrawSettings(); break;
       case Screen::kInstall: DrawInstall(); break;
       case Screen::kPrepare: DrawPrepare(); break;
+      case Screen::kFriends: DrawFriends(); break;
+      case Screen::kLeaderboards: DrawLeaderboards(); break;
     }
     ImGui::End();
   }
@@ -441,7 +453,7 @@ class Launcher final : public SettingsHost {
     else if (!have_build) play_label = "Play (prepare the game first)";
 
     // Until the user's game files pass the check, installing them is the first and only real step.
-    enum Action { kPlay, kSettings, kInstall, kPrepare, kGameFolder, kLogsFolder, kQuit };
+    enum Action { kPlay, kSettings, kFriends, kInstall, kPrepare, kGameFolder, kLogsFolder, kQuit };
     struct Item {
       std::string label;
       bool enabled;
@@ -452,6 +464,7 @@ class Launcher final : public SettingsHost {
     else if (!have_build) items.push_back({preparer_.Running() ? "Preparing the game..." : "Prepare game", true, kPrepare});
     items.push_back({play_label, play_enabled, kPlay});
     items.push_back({ready ? "Settings" : have_files ? "Settings (prepare the game first)" : "Settings (install the game first)", ready, kSettings});
+    items.push_back({"Friends", true, kFriends});
     if (have_files) items.push_back({"Install game files", true, kInstall});
     items.push_back({"Open game folder", true, kGameFolder});
     items.push_back({"Open logs folder", true, kLogsFolder});
@@ -497,6 +510,7 @@ class Launcher final : public SettingsHost {
       switch (items[activated].action) {
         case kPlay: Play(); break;
         case kSettings: screen_ = Screen::kSettings; break;
+        case kFriends: screen_ = Screen::kFriends; break;
         case kInstall: screen_ = Screen::kInstall; break;
         case kPrepare: screen_ = Screen::kPrepare; break;
         case kGameFolder: ::OpenFolder(paths_.data_dir); break;
@@ -542,6 +556,214 @@ class Launcher final : public SettingsHost {
     } else {
       pages_.SetError(err);
     }
+  }
+
+
+  // ---- friends (presence over the VPN address: friends.h, friends_store.h) -------------------
+
+  void EnsureFriendsLoaded() {
+    if (friends_loaded_) return;
+    friends_loaded_ = true;
+    RefreshMyScores(true);
+    friend_list_ = friends::LoadFriends(paths_.data_dir / "friends.toml");
+    presence_.SetFriends(friend_list_);
+    if (!presence_.Start(friends::kDefaultPort, presence_error_)) return;
+    presence_error_.clear();
+  }
+
+  void SaveFriendList() {
+    presence_.SetFriends(friend_list_);
+    std::string error;
+    if (!friends::SaveFriends(paths_.data_dir / "friends.toml", friend_list_, error)) friends_message_ = error;
+  }
+
+  // Our best scores, read from the game's save every 5 seconds. They go out with every heartbeat.
+  void RefreshMyScores(bool force = false) {
+    const auto now = std::chrono::steady_clock::now();
+    if (!force && now < next_score_refresh_) return;
+    next_score_refresh_ = now + std::chrono::seconds(5);
+    my_scores_ = leaderboard::ReadBestScores(leaderboard::SaveFile(paths_.user_dir));
+    presence_.SetLocalPayload(leaderboard::EncodeScores(my_scores_));
+  }
+
+  void DrawFriends() {
+    EnsureFriendsLoaded();
+    presence_.Tick();
+    RefreshMyScores();
+    ImDrawList* list = ImGui::GetWindowDrawList();
+    if (HeaderBack("Friends") || g_ui.nav.back) {
+      screen_ = Screen::kHome;
+      return;
+    }
+    const float left = S(70.0f);
+    const float body = fsize::kBody - 1.0f;
+    float y = S(100.0f);
+
+    // Your code: the Tailscale address (the VPN address is what a friend needs).
+    DrawText(list, ImVec2(left, y), fsize::kBody + 3.0f, theme::kText, "Your friend code");
+    y += S(40.0f);
+    const std::optional<friends::VpnAddress> tailscale = friends::FindTailscale();
+    if (tailscale) {
+      const std::string code = tailscale->address + ":" + std::to_string(friends::kDefaultPort);
+      DrawText(list, ImVec2(left, y), fsize::kTitle - 6.0f, theme::kText, code.c_str());
+      y += S(44.0f);
+      DrawText(list, ImVec2(left, y), body, theme::kTextDim,
+               "Give this to your friend. Both of you need Tailscale running and this launcher open.");
+    } else {
+      DrawText(list, ImVec2(left, y), body, theme::kBad,
+               "Tailscale is not running on this PC. Install it, sign in, then reopen this page.");
+    }
+    y += S(40.0f);
+    if (!presence_error_.empty()) {
+      DrawText(list, ImVec2(left, y), body, theme::kBad, presence_error_.c_str());
+      y += S(30.0f);
+    }
+
+    // Friends list.
+    y += S(20.0f);
+    DrawText(list, ImVec2(left, y), fsize::kBody + 3.0f, theme::kText, "Friends");
+    ImGui::SetCursorScreenPos(ImVec2(left + S(760.0f), y - S(6.0f)));
+    if (ImGui::Button("Leaderboards")) screen_ = Screen::kLeaderboards;
+    y += S(40.0f);
+    int remove_index = -1;
+    for (size_t i = 0; i < friend_list_.size(); ++i) {
+      const friends::Friend& f = friend_list_[i];
+      const bool online = presence_.Online(f.address);
+      list->AddCircleFilled(ImVec2(left + S(8.0f), y + S(14.0f)), S(6.0f), online ? theme::kGood : theme::kTextDim);
+      DrawText(list, ImVec2(left + S(26.0f), y + S(4.0f)), body + 1.0f, theme::kText, f.name.c_str());
+      DrawText(list, ImVec2(left + S(300.0f), y + S(4.0f)), body, theme::kTextDim, f.address.c_str());
+      DrawText(list, ImVec2(left + S(520.0f), y + S(4.0f)), body, online ? theme::kGood : theme::kTextDim,
+               online ? "Online" : "Offline");
+      ImGui::SetCursorScreenPos(ImVec2(left + S(680.0f), y));
+      ImGui::PushID(static_cast<int>(i));
+      if (ImGui::Button("Remove")) remove_index = static_cast<int>(i);
+      ImGui::PopID();
+      y += S(44.0f);
+    }
+    if (friend_list_.empty()) {
+      DrawText(list, ImVec2(left, y), body, theme::kTextDim, "No friends yet. Add one below.");
+      y += S(40.0f);
+    }
+    if (remove_index >= 0) {
+      friend_list_.erase(friend_list_.begin() + remove_index);
+      SaveFriendList();
+    }
+
+    // Add a friend.
+    y += S(24.0f);
+    DrawText(list, ImVec2(left, y), fsize::kBody + 3.0f, theme::kText, "Add a friend");
+    y += S(40.0f);
+    DrawText(list, ImVec2(left, y + S(6.0f)), body, theme::kTextDim, "Name");
+    ImGui::SetCursorScreenPos(ImVec2(left + S(120.0f), y));
+    ImGui::SetNextItemWidth(S(260.0f));
+    ImGui::InputText("##friend_name", friend_name_.data(), friend_name_.size());
+    DrawText(list, ImVec2(left + S(400.0f), y + S(6.0f)), body, theme::kTextDim, "Tailscale address");
+    ImGui::SetCursorScreenPos(ImVec2(left + S(610.0f), y));
+    ImGui::SetNextItemWidth(S(220.0f));
+    ImGui::InputText("##friend_addr", friend_addr_.data(), friend_addr_.size());
+    ImGui::SetCursorScreenPos(ImVec2(left + S(850.0f), y));
+    if (ImGui::Button("Add")) {
+      const std::string address = friend_addr_.data();
+      std::string name = friend_name_.data();
+      if (!friends::IsIPv4(address)) {
+        friends_message_ = "Enter the friend's address, e.g. 100.64.1.2";
+      } else {
+        if (name.empty()) name = address;
+        friend_list_.push_back({name, address, friends::kDefaultPort});
+        friend_name_[0] = '\0';
+        friend_addr_[0] = '\0';
+        friends_message_.clear();
+        SaveFriendList();
+      }
+    }
+    y += S(40.0f);
+    if (!friends_message_.empty()) DrawText(list, ImVec2(left, y), body, theme::kBad, friends_message_.c_str());
+  }
+
+  // ---- leaderboards: best score per level, you and your friends ------------------------------
+
+  void DrawLeaderboards() {
+    EnsureFriendsLoaded();
+    presence_.Tick();
+    RefreshMyScores();
+    ImDrawList* list = ImGui::GetWindowDrawList();
+    if (HeaderBack("Leaderboards") || g_ui.nav.back) {
+      screen_ = Screen::kFriends;
+      return;
+    }
+    const auto& levels = leaderboard::Levels();
+    if (board_level_ < 0 || board_level_ >= static_cast<int>(levels.size())) board_level_ = 0;
+    const int count = static_cast<int>(levels.size());
+    if (g_ui.nav.left) board_level_ = (board_level_ + count - 1) % count;
+    if (g_ui.nav.right) board_level_ = (board_level_ + 1) % count;
+    const leaderboard::Level& level = levels[board_level_];
+
+    const float left = S(70.0f);
+    const float body = fsize::kBody - 1.0f;
+    float y = S(100.0f);
+
+    // Level picker: < name >
+    ImGui::SetCursorScreenPos(ImVec2(left, y));
+    if (ImGui::Button("<##prev_level")) board_level_ = (board_level_ + count - 1) % count;
+    DrawText(list, ImVec2(left + S(60.0f), y + S(4.0f)), fsize::kBody + 3.0f, theme::kText, level.name);
+    ImGui::SetCursorScreenPos(ImVec2(left + S(420.0f), y));
+    if (ImGui::Button(">##next_level")) board_level_ = (board_level_ + 1) % count;
+    y += S(50.0f);
+
+    // Rows: you first (your best from your save), then each friend's best sent over the heartbeat.
+    struct Row {
+      std::string name;
+      std::optional<std::uint32_t> score;
+      bool you;
+      bool online;
+    };
+    std::vector<Row> rows;
+    const std::string profile = config_.Get("kernel.user_name");
+    std::optional<std::uint32_t> mine;
+    if (const auto it = my_scores_.find(level.index); it != my_scores_.end() && it->second > 0) mine = it->second;
+    rows.push_back({profile.empty() ? std::string("You") : profile + " (you)", mine, true, true});
+    for (const friends::Friend& f : friend_list_) {
+      const auto remote = leaderboard::DecodeScores(presence_.RemotePayload(f.address));
+      std::optional<std::uint32_t> score;
+      if (const auto it = remote.find(level.index); it != remote.end() && it->second > 0) score = it->second;
+      rows.push_back({f.name, score, false, presence_.Online(f.address)});
+    }
+    std::stable_sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
+      if (a.score.has_value() != b.score.has_value()) return a.score.has_value();
+      return a.score.value_or(0) > b.score.value_or(0);
+    });
+
+    DrawText(list, ImVec2(left, y), body, theme::kTextDim, "Rank");
+    DrawText(list, ImVec2(left + S(90.0f), y), body, theme::kTextDim, "Player");
+    DrawText(list, ImVec2(left + S(480.0f), y), body, theme::kTextDim, "Best score");
+    DrawText(list, ImVec2(left + S(640.0f), y), body, theme::kTextDim, "Status");
+    y += S(34.0f);
+    int rank = 0;
+    for (const Row& row : rows) {
+      const ImU32 color = row.you ? theme::kText : IM_COL32(200, 210, 228, 255);
+      if (row.score) {
+        ++rank;
+        DrawText(list, ImVec2(left, y + S(4.0f)), body + 1.0f, theme::kText, std::to_string(rank).c_str());
+        DrawText(list, ImVec2(left + S(480.0f), y + S(4.0f)), body + 1.0f, theme::kText,
+                 std::to_string(*row.score).c_str());
+      } else {
+        DrawText(list, ImVec2(left + S(480.0f), y + S(4.0f)), body, theme::kTextDim, "no score yet");
+      }
+      DrawText(list, ImVec2(left + S(90.0f), y + S(4.0f)), body + 1.0f, color, row.name.c_str());
+      if (!row.you) {
+        DrawText(list, ImVec2(left + S(640.0f), y + S(4.0f)), body, row.online ? theme::kGood : theme::kTextDim,
+                 row.online ? "Online" : "Offline");
+      }
+      y += S(40.0f);
+    }
+    if (rows.size() == 1) {
+      y += S(10.0f);
+      DrawText(list, ImVec2(left, y), body, theme::kTextDim,
+               "Add friends on the Friends page. Each friend's best score comes over the heartbeat while both launchers are open.");
+    }
+    y += S(30.0f);
+    DrawText(list, ImVec2(left, y), body, theme::kTextDim,
+             "Scores are the best from your save. A friend's score is the last one they sent (kept when they go offline).");
   }
 
   // ---- settings (shared with the game's F1 menu: settings_pages.cpp) ------------------------
@@ -832,6 +1054,16 @@ class Launcher final : public SettingsHost {
   std::vector<DisplayInfo> displays_;
   std::vector<std::string> gpus_;
   Screen screen_ = Screen::kHome;
+  friends::Presence presence_;
+  std::vector<friends::Friend> friend_list_;
+  bool friends_loaded_ = false;
+  int board_level_ = 0;                           // index into leaderboard::Levels()
+  std::map<int, std::uint32_t> my_scores_;        // our best per level index
+  std::chrono::steady_clock::time_point next_score_refresh_{};
+  std::string presence_error_;
+  std::string friends_message_;
+  std::array<char, 64> friend_name_{};
+  std::array<char, 64> friend_addr_{};
   int home_focus_ = 0;
   bool home_ready_ = true;
   bool home_files_ = true;

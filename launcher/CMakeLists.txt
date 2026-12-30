@@ -40,6 +40,9 @@ add_executable(backbreaker-launcher
   $<IF:$<PLATFORM_ID:Windows>,src/platform_win.cpp,src/platform_posix.cpp>
   src/key_names.cpp
   src/settings_pages.cpp
+  src/friends.cpp
+  src/friends_store.cpp
+  src/leaderboard.cpp
   src/widgets.cpp)
 target_include_directories(backbreaker-launcher PRIVATE
   src
@@ -57,7 +60,7 @@ if(WIN32)
   target_sources(backbreaker-launcher PRIVATE src/utf8.manifest)
   # A windowed program (no console window), named for the package.
   set_target_properties(backbreaker-launcher PROPERTIES WIN32_EXECUTABLE ON OUTPUT_NAME BackbreakerLauncher)
-  target_link_libraries(backbreaker-launcher PRIVATE shell32 user32)
+  target_link_libraries(backbreaker-launcher PRIVATE shell32 user32 ws2_32 iphlpapi)
   target_compile_definitions(backbreaker-launcher PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
 

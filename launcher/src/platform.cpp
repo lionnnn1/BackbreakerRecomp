@@ -18,14 +18,18 @@ ProjectPaths FindProjectPaths() {
   // Prefer the folder the launcher actually sits in (walk up until run_backbreaker.sh is found).
   std::error_code ec;
   const fs::path exe = ExePath();
+  bool found = false;
   if (!exe.empty()) {
     for (fs::path dir = exe.parent_path(); !dir.empty() && dir != dir.root_path(); dir = dir.parent_path()) {
       // run_backbreaker.sh: source tree or Linux package; bin/backbreaker.exe: the Windows package.
       if (fs::exists(dir / "run_backbreaker.sh", ec) || fs::exists(dir / "bin" / kGameExe, ec)) {
         root = dir;
+        found = true;
         break;
       }
     }
+    // A standalone launcher (no game tree around it): keep its data next to the program.
+    if (!found) root = exe.parent_path();
   }
   ProjectPaths p;
   p.root = root;

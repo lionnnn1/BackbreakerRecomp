@@ -1,5 +1,5 @@
 #!/bin/bash
-# Makes the Linux release: dist/BackbreakerRecomp-x86_64.AppImage, from the container build
+# Makes the Linux release: dist/$NAME.AppImage, from the container build
 # (tools/appimage/build-in-container.sh). Contains the launcher, the recompiled game and its libraries,
 # and no game files and no shader seed. Users install their own game files through the launcher;
 # everything written goes to ~/.local/share/BackbreakerRecomp.
@@ -8,7 +8,8 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PROJ="$ROOT/backbreaker_opt"; [ -d "$PROJ" ] || PROJ="$ROOT/backbreaker"
-IN="$ROOT/toolchains/appimage-build/out"
+IN="${BB_APPIMAGE_IN:-$ROOT/toolchains/appimage-build/out}"
+NAME="${BB_APPIMAGE_NAME:-BackbreakerRecomp-x86_64}"
 OUT="${1:-$ROOT/dist}"
 mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
 APPDIR="$OUT/BackbreakerRecomp.AppDir"
@@ -53,6 +54,6 @@ if grep -rlaF -e "$ROOT" -e "$HOME" "$APPDIR"; then
   echo "refusing: the files above contain folders of this PC"; exit 1
 fi
 cd "$OUT"
-ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$TOOL" --no-appstream "$APPDIR" BackbreakerRecomp-x86_64.AppImage
-sha256sum BackbreakerRecomp-x86_64.AppImage > BackbreakerRecomp-x86_64.AppImage.sha256
-ls -la "$OUT"/BackbreakerRecomp-x86_64.AppImage*
+ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$TOOL" --no-appstream "$APPDIR" $NAME.AppImage
+sha256sum $NAME.AppImage > $NAME.AppImage.sha256
+ls -la "$OUT"/$NAME.AppImage*

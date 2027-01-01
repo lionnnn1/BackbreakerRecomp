@@ -121,6 +121,22 @@ with `-DREXGLUE_HOST_TOOL`). `tools/arm64/meson-aarch64.ini` cross-builds Mesa's
 `tools/arm64/tmp_redirect.c` is a small preload shim for running without proot. On current handhelds the game does
 not reach full speed yet.
 
+## Lowest-spec builds (older CPUs and Linux systems)
+
+The default builds need AVX2 (x86-64-v3) and, on Linux, glibc 2.38 or newer. The lowest-spec builds run on
+older systems. They use the plain x86-64 instruction set, with no AVX2 and no SSE4 in our code.
+
+- **Linux**: build in an Ubuntu 22.04 container instead of 24.04 (glibc 2.35, GCC 14 libstdc++ from the toolchain
+  PPA, clang 20, CMake 3.28), with `-march=x86-64`. The SDK adds `-msse4.1` on every x86-64 build: remove it from
+  the SDK copy you build (not from the SDK sources). Package the result with `tools/package_appimage.sh`, naming
+  the output with `BB_APPIMAGE_IN` and `BB_APPIMAGE_NAME`.
+- **Windows**: the same Windows steps, with `-DBB_WIN_MARCH=x86-64` for the SDK, launcher and game, and the same
+  `-msse4.1` removal in a copy of the SDK. Build the Linux lowest-spec `rexglue` first, and use it as
+  `-DREXGLUE_HOST_TOOL` for the game. Package with `tools/package_windows.sh --no-shader-seed`.
+
+Tested: the lowest-spec Linux AppImage on an i5-9600K with an RTX 3060 and 32 GB RAM (Debian), and the Windows
+build on a Windows 11 PC. Speed compared with the default build has not been measured.
+
 ## Release packages
 
 - **Linux AppImage**: `tools/appimage/setup-container.sh` once (an Ubuntu 24.04 build image, so the result runs

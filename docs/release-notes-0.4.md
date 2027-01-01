@@ -34,7 +34,7 @@ launcher installs it from your files. No game files are in this download.
 
 ## Notes
 
-- Windows friends are not tested on real Windows yet; please report what you see.
+- Friends and leaderboards were tested on Windows 11 (Tailscale): no issues found. Please report anything you see.
 - Your settings, saves and friend list stay in the launcher's data folder (Linux:
   ~/.local/share/BackbreakerRecomp).
 
